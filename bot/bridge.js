@@ -107,23 +107,35 @@ async function getTaskStatus() {
 		const latest = files[0];
 		if (!latest) return "🔧 任务执行中（无法读取日志）";
 		const lines = readFileSync(`${dir}/${latest}`, "utf8").trim().split("\n");
-		let recent = "（启动中）";
-		for (let i = lines.length - 1; i >= 0 && i >= lines.length - 20; i--) {
+		// 提取最近 2 条业务性文本（过滤技术噪音）
+		const texts = [];
+		for (let i = lines.length - 1; i >= 0 && texts.length < 2; i--) {
 			try {
 				const d = JSON.parse(lines[i]);
 				const content = d?.message?.content;
 				if (Array.isArray(content)) {
 					for (const c of content) {
-						if (c?.type === "tool_use") {
-							recent = `▶ ${c.name} ${JSON.stringify(c.input ?? {}).slice(0, 140)}`;
-						} else if (c?.type === "text" && c.text?.trim()) {
-							recent = `💬 ${c.text.trim().slice(0, 140)}`;
+						if (c?.type === "text" && c.text?.trim()) {
+							const t = c.text.trim();
+							if (t.length < 15) continue;
+							if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of/.test(t)) continue;
+							texts.push(t.slice(0, 130));
 						}
 					}
 				}
 			} catch { /* 跳过坏行 */ }
 		}
-		return `🔧 任务执行中…\n最近动作：${recent}\n\n（完成后自动推送报告）`;
+		// 尝试读 current_task.json 的结构化进度
+		let progressLine = "";
+		try {
+			const ct = JSON.parse(readFileSync(`${PROJECT}/current_task.json`, "utf8"));
+			if (ct?.type && ct?.status !== "idle") {
+				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标" };
+				progressLine = `📊 ${nameMap[ct.type] ?? ct.type} ${ct.progress ?? 0}/${ct.target ?? "?"}\n`;
+			}
+		} catch {}
+		const recent = texts.length ? "• " + texts.join("\n• ") : "（正在处理页面，稍后再问）";
+		return `🔧 任务执行中…\n${progressLine}📈 最近进展：\n${recent}\n\n（完成后自动推送报告）`;
 	} catch (e) {
 		return `⚠️ 查询失败：${String(e.message).slice(0, 100)}`;
 	}
