@@ -127,7 +127,8 @@ Pi Agent（现成 harness 内核）
 - [ ] 趋势来源清单补充（后续可能新增）
 - [x] 固定编辑规范 ✅ 已提供（全字段规则，knowledge/defaults/editing_rules.md）
 - [x] Telegram bot token ✅ 已配置（chatId 8149146398，secret 已存）
-- [ ] bot 桥实现细节：pi SDK 调用方式（读 docs/sdk.md 确认）
+- [x] bot 桥 ✅ 已实现（`bot/bridge.js`，CLI 方式调 reactor，含白名单/回调/反馈/进度查询）
+- [ ] 部署包与初始化向导（阶段 4）
 
 ## 8.5 Telegram 富消息交互设计（两期）
 
