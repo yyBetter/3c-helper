@@ -11,3 +11,4 @@ node_modules/
 # 凭证防护（双保险：凭证本就不在项目目录）
 *.token
 *secret*
+knowledge/local/
