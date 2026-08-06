@@ -1,11 +1,10 @@
 /**
- * progress-notify — 3C Helper 进度通知扩展（v2：同一条消息滚动更新）
+ * progress-notify — 3C Helper 进度通知扩展（v3：报告模式带按钮）
  *
- * 给 Agent 注册 `progress_notify` 工具：任务执行中向用户 Telegram
- * 发送阶段性进度消息。
- *
- * v2 改进：30 分钟内复用同一条消息（editMessageText 原地更新），
- * 避免"一句话一条消息"刷屏；超过 30 分钟或消息失效则发新消息。
+ * 给 Agent 注册 `progress_notify` 工具：
+ * - mode=progress（默认）：阶段性进度，30 分钟内同一条消息滚动更新（editMessageText）
+ * - mode=report：最终报告，总是发新消息并带操作按钮（🔁 重试 / ▶️ 继续 / 👍 / 👎），
+ *   按钮回调由 bot 桥（bot/bridge.js）处理
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 
@@ -45,12 +44,14 @@ export default function (pi) {
 		parameters: {
 			type: "object",
 			properties: {
-				message: { type: "string", description: "进度消息内容（≤200 字，如：'🔍 正在 1688 搜索「手机壳」'）" },
+				message: { type: "string", description: "消息内容。progress 模式 ≤200 字；report 模式为完整报告正文（Markdown）" },
+				mode: { type: "string", enum: ["progress", "report"], description: "progress=阶段进度（默认，同一条滚动更新）；report=最终报告（新消息+操作按钮）" },
 			},
 			required: ["message"],
 		},
 		async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
-			const msg = String(params?.message ?? "").trim().slice(0, 500);
+			const mode = params?.mode === "report" ? "report" : "progress";
+			const msg = String(params?.message ?? "").trim().slice(0, 4000);
 			if (!msg) {
 				return { content: [{ type: "text", text: "空消息，未发送" }], details: {} };
 			}
@@ -86,7 +87,27 @@ export default function (pi) {
 			const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ chat_id: chatId, text: msg, disable_web_page_preview: true }),
+				body: JSON.stringify(
+					mode === "report"
+						? {
+								chat_id: chatId,
+								text: msg,
+								disable_web_page_preview: true,
+								reply_markup: {
+									inline_keyboard: [
+										[
+											{ text: "🔁 重试", callback_data: "retry" },
+											{ text: "▶️ 继续补齐", callback_data: "continue" },
+										],
+										[
+											{ text: "👍 满意", callback_data: "feedback:good" },
+											{ text: "👎 有问题", callback_data: "feedback:bad" },
+										],
+									],
+								},
+							}
+						: { chat_id: chatId, text: msg, disable_web_page_preview: true },
+				),
 			});
 			const j = await r.json();
 			if (j.ok) {

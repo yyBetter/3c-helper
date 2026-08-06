@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+/**
+ * 3C Helper — Telegram bot 桥
+ *
+ * 职责（纯传话 + 回调分发，不解析语义）：
+ * 1. 长轮询接收用户消息 → 校验白名单 → 触发 collector 任务（pi-reactor emit）
+ * 2. 处理按钮回调（callback_query）：重试 / 继续 / 已登录 / 反馈
+ * 3. 反馈写入 experience.md（偏好沉淀）
+ *
+ * 运行：node bot/bridge.js（常驻进程）
+ */
+import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const HOME = process.env.HOME || "/Users/shawn";
+const PROJECT = "/Users/shawn/Project/3c-helper";
+const REACTOR = `${HOME}/.pi/agent/npm/node_modules/.bin/pi-reactor`;
+
+// ---- 配置读取 ----
+function readJson(p) {
+	try {
+		return JSON.parse(readFileSync(p, "utf8"));
+	} catch {
+		return null;
+	}
+}
+const cred = readJson(`${HOME}/.pi-reactor/credentials.json`);
+const sinks = readJson(`${HOME}/.pi-reactor/sinks.json`);
+const TOKEN = cred?.telegram?.botToken;
+const CHAT_ID = Object.values(sinks?.sinks ?? {}).find((s) => s?.kind === "telegram")?.chatId;
+if (!TOKEN || !CHAT_ID) {
+	console.error("无法读取 bot token 或 chatId，退出");
+	process.exit(1);
+}
+const API = `https://api.telegram.org/bot${TOKEN}`;
+
+// ---- Telegram API ----
+async function api(method, body) {
+	try {
+		const r = await fetch(`${API}/${method}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		return await r.json();
+	} catch (e) {
+		return { ok: false, description: String(e) };
+	}
+}
+
+// ---- 队列状态 ----
+async function isBusy() {
+	try {
+		const { stdout } = await exec(REACTOR, ["status"]);
+		const m = stdout.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
+		return m ? Number(m[2]) > 0 : false;
+	} catch {
+		return false;
+	}
+}
+
+// ---- 触发任务 ----
+async function emitTask(taskText) {
+	await exec(REACTOR, ["emit", "--agent", "collector", "--task", taskText, "--notify", "telegram"]);
+}
+
+function buildTask(userText) {
+	return (
+		`用户通过 Telegram 发出指令：${userText}\n` +
+		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。`
+	);
+}
+
+// ---- 反馈沉淀 ----
+function appendFeedback(text) {
+	try {
+		const fp = `${PROJECT}/experience.md`;
+		const content = readFileSync(fp, "utf8");
+		const marker = "## 人工干预记录";
+		const line = `- ${new Date().toISOString().slice(0, 10)} 用户反馈：${text}（bot 桥记录）`;
+		if (content.includes(marker)) {
+			const idx = content.indexOf(marker);
+			const nextSection = content.indexOf("\n## ", idx + marker.length);
+			const at = nextSection === -1 ? content.length : nextSection;
+			writeFileSync(fp, content.slice(0, at) + line + "\n" + content.slice(at));
+		} else {
+			appendFileSync(fp, `\n## 人工干预记录\n${line}\n`);
+		}
+	} catch (e) {
+		console.error("反馈写入失败:", e.message);
+	}
+}
+
+// ---- 消息处理 ----
+async function handleText(chatId, text) {
+	if (chatId !== CHAT_ID) {
+		console.log(`忽略未授权消息 from ${chatId}`);
+		return;
+	}
+	if (await isBusy()) {
+		await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，完成后我会推送报告，请稍后再发指令。" });
+		return;
+	}
+	await api("sendMessage", { chat_id: chatId, text: "✅ 指令已收到，任务已启动，完成后推送报告。" });
+	try {
+		await emitTask(buildTask(text));
+		console.log(`[${new Date().toISOString()}] 已触发任务: ${text.slice(0, 80)}`);
+	} catch (e) {
+		await api("sendMessage", { chat_id: chatId, text: `❌ 任务启动失败：${String(e.message).slice(0, 200)}` });
+	}
+}
+
+// ---- 回调处理 ----
+async function handleCallback(chatId, callbackId, data) {
+	await api("answerCallbackQuery", { callback_query_id: callbackId, text: "收到" });
+	if (chatId !== CHAT_ID) return;
+
+	if (data === "feedback:good" || data === "feedback:bad") {
+		appendFeedback(data === "good" ? "👍 满意" : "👎 有问题");
+		await api("sendMessage", { chat_id: chatId, text: "📝 反馈已记录，会用于优化后续执行。" });
+		return;
+	}
+	if (data === "logged_in") {
+		await api("sendMessage", { chat_id: chatId, text: "👌 已记录。请重新发送指令继续（如「认领编辑 10」「继续采集」）。" });
+		return;
+	}
+	if (data === "retry" || data === "continue") {
+		if (await isBusy()) {
+			await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，请稍后再试。" });
+			return;
+		}
+		const taskText =
+			data === "continue"
+				? "继续执行上一个任务并补齐至目标数（参照 reports.md 最近报告的实际与目标）"
+				: "重试最近一次任务（参照 reports.md 最近报告的任务类型与目标，重新执行）";
+		await api("sendMessage", { chat_id: chatId, text: "✅ 已重新启动任务。" });
+		try {
+			await emitTask(taskText);
+		} catch (e) {
+			await api("sendMessage", { chat_id: chatId, text: `❌ 失败：${String(e.message).slice(0, 200)}` });
+		}
+	}
+}
+
+// ---- 长轮询 ----
+let offset = 0;
+async function poll() {
+	const r = await fetch(
+		`${API}/getUpdates?timeout=30&offset=${offset}&allowed_updates=${encodeURIComponent('["message","callback_query"]')}`,
+	);
+	const j = await r.json();
+	if (!j.ok) {
+		console.error(new Date().toISOString(), "getUpdates error:", j.description);
+		return;
+	}
+	for (const u of j.result || []) {
+		offset = Math.max(offset, u.update_id + 1);
+		try {
+			if (u.message?.text) {
+				await handleText(u.message.chat.id, u.message.text);
+			} else if (u.callback_query) {
+				await handleCallback(
+					u.callback_query.message?.chat?.id,
+					u.callback_query.id,
+					u.callback_query.data ?? "",
+				);
+			}
+		} catch (e) {
+			console.error("处理 update 失败:", e.message);
+		}
+	}
+}
+
+console.log(`bot bridge 启动 | chatId 白名单: ${CHAT_ID}`);
+poll();
+setInterval(poll, 1500);
