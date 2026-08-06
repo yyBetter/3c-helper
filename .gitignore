@@ -1,0 +1,13 @@
+# 实例数据（绝不进仓库——业务数据与运行状态）
+experience.md
+reports.md
+current_task.json
+
+# 运行产物与日志
+*.log
+node_modules/
+.DS_Store
+
+# 凭证防护（双保险：凭证本就不在项目目录）
+*.token
+*secret*
