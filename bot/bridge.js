@@ -125,12 +125,12 @@ async function getTaskStatus() {
 				}
 			} catch { /* 跳过坏行 */ }
 		}
-		// 尝试读 current_task.json 的结构化进度
+		// 尝试读 current_task.json 的结构化进度（仅 running 状态显示，避免旧数据误导）
 		let progressLine = "";
 		try {
 			const ct = JSON.parse(readFileSync(`${PROJECT}/current_task.json`, "utf8"));
-			if (ct?.type && ct?.status !== "idle") {
-				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标" };
+			if (ct?.type && ct?.status === "running") {
+				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
 				progressLine = `📊 ${nameMap[ct.type] ?? ct.type} ${ct.progress ?? 0}/${ct.target ?? "?"}\n`;
 			}
 		} catch {}
