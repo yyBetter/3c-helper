@@ -108,7 +108,7 @@
 ## 待确认事项（用户后续提供）
 
 - ~~趋势来源清单~~ ✅ 已提供（谷歌趋势 TW + TikTok Creative Center，后续可能补充）
-- **固定编辑规范**：价格计算规则（如成本 × 系数 / 利润公式）、parent SKU 格式规则。
+- ~~固定编辑规范~~ ✅ 已提供（沉淀至 `knowledge/defaults/editing_rules.md`：价格 target-profit 公式 + Parent SKU 固定 `AI`，2026-08-06）
 
 ## 实测验证项（链路跑通时必须验证）
 

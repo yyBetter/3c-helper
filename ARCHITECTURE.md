@@ -95,6 +95,13 @@ Pi Agent（现成 harness 内核）
 
 ## 6. 边界与安全
 
+**可见性策略（调试/生产切换，用户需求）**：
+- 调试阶段（链路验证期）：**显性**——浏览器窗口可见（headless=false，persistent 模式），用户可看着 Agent 操作；
+- 稳定期（跑通 2-3 次后）：**隐性**——headless=true，不打扰用户用电脑；异常仍主动告警（Telegram 通知），正常静默。
+- 切换：改 `~/.pi/agent/settings.json` 中 `pi-browser-use.headless`，无需重启 daemon。
+
+**浏览器配置（已落地）**：`sessionMode: persistent`——复用 `~/.pi/browser-profile`，cookie/登录态跨会话永久保持（店小秘登录一次长期有效）；`blockedUrlPattern` 可用于系统级域名白名单（后续按需启用）。
+
 - 编辑保存即止：不发布、不付款；不动标题/卖点/图片/属性
 - 不建商品台账；报告即交付物
 - 凭证一律走 pi 凭证存储（/reactor），不进配置文本
