@@ -29,10 +29,11 @@
 
 | 文件 | 内容 | 执行时必须 |
 |---|---|---|
-| `knowledge/editing_rules.md` | 编辑规范：价格规则 / parent SKU 规则 / 禁区 | 认领编辑时必守 |
-| `knowledge/sourcing_rules.md` | 找品规则：过滤标准 / 平台偏好 | 选品采集时必守 |
+| `knowledge/defaults/editing_rules.md` | 产品默认编辑规范：价格规则 / parent SKU 规则 / 禁区 | 认领编辑时必守 |
+| `knowledge/defaults/sourcing_rules.md` | 产品默认找品规则：过滤标准 / 平台偏好 | 选品采集时必守 |
+| `knowledge/local/`（可无） | 客户本地覆盖规则，优先级最高 | 存在则必守 |
 
-规则优先级：knowledge/* 具体规则 > AGENTS.md 通用规则。知识库条目由用户提供与修订，Agent 每次任务开始读取，执行中按条目执行；执行后发现规则冲突或失效，写入修订记录并在报告中说明，不自行改规则。
+规则优先级：knowledge/local/*（客户本地）> knowledge/defaults/*（产品默认）> AGENTS.md 通用规则。知识库条目由用户提供与修订，Agent 每次任务开始读取，执行中按条目执行；执行中发现规则冲突或失效，写入修订记录并在报告中说明，不自行改规则。
 
 ## 信息留存体系（记忆与记录）
 
