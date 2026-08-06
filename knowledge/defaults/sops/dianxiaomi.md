@@ -4,7 +4,8 @@
 
 ## 数据采集（采集箱）
 
-- （待提炼：https://www.dianxiaomi.com/web/productCrawl/dataAcquisition 的采集流程）
+- 链接采集已验证可用（2026-08-06）：https://www.dianxiaomi.com/web/productCrawl/dataAcquisition 粘贴商品链接 → 采集。1688 链接 6/7 成功；52HQB 链接不支持（0/6）。
+- 疑似去重：重复链接采集"成功"但未增量（待确认）。
 
 ## 采集失败项清理
 
