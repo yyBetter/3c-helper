@@ -9,7 +9,7 @@
  *
  * 运行：node bot/bridge.js（常驻进程）
  */
-import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, readdirSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -93,10 +93,50 @@ function appendFeedback(text) {
 	}
 }
 
+// ---- 任务状态查询（掌控感：用户随时可问"进度？"）----
+async function getTaskStatus() {
+	try {
+		const { stdout } = await exec(REACTOR, ["status"]);
+		const m = stdout.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
+		const running = m ? Number(m[2]) : 0;
+		if (!running) {
+			return "✅ 当前无任务在执行。\n发指令即可开始：\n\"采集 20\" \"更新趋势\" \"认领编辑 10\" \"今天完成 100 个认领\"";
+		}
+		const dir = `${HOME}/.pi/agent/sessions/--Users-shawn-Project-3c-helper--`;
+		const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().reverse();
+		const latest = files[0];
+		if (!latest) return "🔧 任务执行中（无法读取日志）";
+		const lines = readFileSync(`${dir}/${latest}`, "utf8").trim().split("\n");
+		let recent = "（启动中）";
+		for (let i = lines.length - 1; i >= 0 && i >= lines.length - 20; i--) {
+			try {
+				const d = JSON.parse(lines[i]);
+				const content = d?.message?.content;
+				if (Array.isArray(content)) {
+					for (const c of content) {
+						if (c?.type === "tool_use") {
+							recent = `▶ ${c.name} ${JSON.stringify(c.input ?? {}).slice(0, 140)}`;
+						} else if (c?.type === "text" && c.text?.trim()) {
+							recent = `💬 ${c.text.trim().slice(0, 140)}`;
+						}
+					}
+				}
+			} catch { /* 跳过坏行 */ }
+		}
+		return `🔧 任务执行中…\n最近动作：${recent}\n\n（完成后自动推送报告）`;
+	} catch (e) {
+		return `⚠️ 查询失败：${String(e.message).slice(0, 100)}`;
+	}
+}
+
 // ---- 消息处理 ----
 async function handleText(chatId, text) {
 	if (chatId !== CHAT_ID) {
 		console.log(`忽略未授权消息 from ${chatId}`);
+		return;
+	}
+	if (/^(进度|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
+		await api("sendMessage", { chat_id: chatId, text: await getTaskStatus() });
 		return;
 	}
 	if (await isBusy()) {
@@ -144,35 +184,58 @@ async function handleCallback(chatId, callbackId, data) {
 	}
 }
 
-// ---- 长轮询 ----
-let offset = 0;
-async function poll() {
-	const r = await fetch(
-		`${API}/getUpdates?timeout=30&offset=${offset}&allowed_updates=${encodeURIComponent('["message","callback_query"]')}`,
-	);
-	const j = await r.json();
-	if (!j.ok) {
-		console.error(new Date().toISOString(), "getUpdates error:", j.description);
-		return;
+// ---- 长轮询（串行循环，避免并发 getUpdates 冲突）----
+const OFFSET_FILE = `${HOME}/.pi-reactor/bot-offset.txt`;
+let offset = (() => {
+	try {
+		return Number(readFileSync(OFFSET_FILE, "utf8")) || 0;
+	} catch {
+		return 0;
 	}
-	for (const u of j.result || []) {
-		offset = Math.max(offset, u.update_id + 1);
-		try {
-			if (u.message?.text) {
-				await handleText(u.message.chat.id, u.message.text);
-			} else if (u.callback_query) {
-				await handleCallback(
-					u.callback_query.message?.chat?.id,
-					u.callback_query.id,
-					u.callback_query.data ?? "",
-				);
-			}
-		} catch (e) {
-			console.error("处理 update 失败:", e.message);
+})();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function poll() {
+	try {
+		const r = await fetch(
+			`${API}/getUpdates?timeout=25&offset=${offset}&allowed_updates=${encodeURIComponent('["message","callback_query"]')}`,
+		);
+		const j = await r.json();
+		if (!j.ok) {
+			console.error(new Date().toISOString(), "getUpdates error:", j.description);
+			return;
 		}
+		for (const u of j.result || []) {
+			offset = Math.max(offset, u.update_id + 1);
+			try {
+				if (u.message?.text) {
+					await handleText(u.message.chat.id, u.message.text);
+				} else if (u.callback_query) {
+					await handleCallback(
+						u.callback_query.message?.chat?.id,
+						u.callback_query.id,
+						u.callback_query.data ?? "",
+					);
+				}
+			} catch (e) {
+				console.error("处理 update 失败:", e.message);
+			}
+		}
+		if (j.result?.length) {
+			try {
+				writeFileSync(OFFSET_FILE, String(offset));
+			} catch {}
+		}
+	} catch (e) {
+		console.error(new Date().toISOString(), "poll error:", e.message);
 	}
 }
 
-console.log(`bot bridge 启动 | chatId 白名单: ${CHAT_ID}`);
-poll();
-setInterval(poll, 1500);
+console.log(`bot bridge 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset}`);
+(async () => {
+	while (true) {
+		await poll();
+		await sleep(300);
+	}
+})();
