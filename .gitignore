@@ -9,9 +9,8 @@ logs/
 node_modules/
 .DS_Store
 
-# ops/ 运行时状态（不进仓库，本地生成）
+# ops/ 运行时状态（本地生成）
 ops/.state/
-ops/metrics.jsonl
 
 # 凭证防护（双保险：凭证本就不在项目目录）
 *.token
