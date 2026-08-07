@@ -544,7 +544,63 @@ async function pushAutoProgress() {
 	}
 }
 
-setInterval(pushAutoProgress, PROGRESS_INTERVAL_MS);
+// ---- 失败诊断：新失败的 run 自动提取错误 + session 尾部推 Telegram ----
+let lastRunId = 0;
+
+async function checkFailedRuns() {
+	let stdout;
+	try { ({ stdout } = await exec(REACTOR, ["runs", "--limit", "5"])); } catch { return; }
+	const lines = stdout.split("\n");
+	for (let i = 0; i < lines.length; i++) {
+		const m = lines[i].match(/^(?:FAIL|failed|interrupted)\s+#(\d+)/);
+		if (!m) continue;
+		const id = Number(m[1]);
+		if (id <= lastRunId) continue;
+		// 错误详情：下一行缩进文本，或本行截取
+		const detail = lines[i + 1]?.startsWith(" ")
+			? lines[i + 1].trim()
+			: lines[i].replace(/^FAIL\s+#\d+\s+\S+\s+\S+\s*/, "") || "未知";
+		// session 日志尾部：最后几条 Agent 文本动作
+		const sid = lines[i].match(/[0-9a-f-]{36}/)?.[0];
+		let tail = "";
+		if (sid) {
+			const dir = getSessionDir();
+			// 文件名 = 时间戳_<sid>.jsonl，按 sid 匹配
+			const sf = dir && readdirSync(dir).find((f) => f.endsWith(".jsonl") && f.includes(sid));
+			if (sf) {
+				for (const l of readFileSync(join(dir, sf), "utf8").trim().split("\n").slice(-8).reverse()) {
+					if (tail.length > 200) break;
+					try {
+						for (const c of JSON.parse(l)?.message?.content ?? [])
+							if (c?.type === "text" && c.text?.length > 15 && !/^```|Snapshot|uid=|Script ran/.test(c.text))
+								tail += `• ${c.text.trim().slice(0, 100)}\n`;
+					} catch {}
+				}
+			}
+		}
+		await sendHtml(CHAT_ID,
+			`❌ <b>任务失败</b> #${id}\n原因：${esc(detail.slice(0, 150))}${tail ? `\n\n最后动作：\n${esc(tail)}` : ""}`);
+	}
+	// 只对已完成的 run 推进 lastRunId（live 的不算，等它出结果）
+	for (const l of lines)
+		if (/^(?:ok|FAIL|failed|interrupted)\s+#(\d+)/.test(l))
+			lastRunId = Math.max(lastRunId, Number(l.match(/#(\d+)/)?.[1] ?? 0));
+}
+
+setInterval(async () => {
+	await checkFailedRuns();
+	await pushAutoProgress();
+}, PROGRESS_INTERVAL_MS);
+
+// 启动时初始化 lastRunId，避免对旧失败发告警
+;(async () => {
+	try {
+		const { stdout } = await exec(REACTOR, ["runs", "--limit", "3"]);
+		for (const l of stdout.split("\n"))
+			if (/^(?:ok|FAIL|failed|interrupted)\s+#(\d+)/.test(l))
+				lastRunId = Math.max(lastRunId, Number(l.match(/#(\d+)/)?.[1] ?? 0));
+	} catch {}
+})();
 
 (async () => {
 	while (true) {
