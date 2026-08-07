@@ -373,6 +373,19 @@ async function handleText(chatId, text, messageId) {
 		return;
 	}
 
+	// ── 闲聊过滤（2026-08-07 用户需求）：不像任务的指令不触发任务 ──
+	const TASK_RE = /(采集|认领|编辑|趋势|清理|完整目标|上货|补货|采\d|认领\d|编辑\d|目标\s*\d|做\s*\d|来\s*\d)/i;
+	if (!TASK_RE.test(text)) {
+		await react(chatId, messageId, "🤔");
+		await sendHtml(
+			chatId,
+			"我是任务助手～<b>我能干的活</b>：\n" +
+				"📊 更新趋势\n📦 采集 N 件（如「采集 20」）\n✏️ 认领编辑 N 件（如「认领编辑 10」）\n🗑 清理采集失败\n\n" +
+				"查询：进度 / 任务 / 系统\n（闲聊我不会触发任务的哦）",
+		);
+		return;
+	}
+
 	// ── Token 预算 ──
 	const todayTokens = await getTodayTokens();
 	if (todayTokens > DAILY_TOKEN_HARD) {
@@ -529,26 +542,8 @@ async function pushAutoProgress() {
 		const status = await getTaskStatus();
 		if (!status.startsWith("🔧")) return;
 		const body = status.replace(/（完成后自动推送报告）/g, "");
-		let state = null;
-		try {
-			if (existsSync(BRIDGE_STATE_FILE)) state = JSON.parse(readFileSync(BRIDGE_STATE_FILE, "utf8"));
-		} catch {}
-		const canEdit =
-			state?.messageId && state?.chatId === CHAT_ID && Date.now() - (state?.ts ?? 0) < PROGRESS_TTL_MS;
-		if (canEdit) {
-			const r = await api("editMessageText", {
-				chat_id: CHAT_ID,
-				message_id: state.messageId,
-				text: body,
-			});
-			if (r.ok) return;
-		}
-		const r = await api("sendMessage", { chat_id: CHAT_ID, text: body });
-		if (r.ok) {
-			try {
-				writeFileSync(BRIDGE_STATE_FILE, JSON.stringify({ messageId: r.result.message_id, chatId: CHAT_ID, ts: Date.now() }));
-			} catch {}
-		}
+		// 每 3 分钟发新消息（用户选择：可见性优先，2026-08-07）
+		await api("sendMessage", { chat_id: CHAT_ID, text: body });
 	} catch (e) {
 		console.error("自动进度推送失败:", e.message);
 	}

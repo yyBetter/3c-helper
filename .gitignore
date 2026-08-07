@@ -1,18 +1,58 @@
-# 实例数据（绝不进仓库——业务数据与运行状态）
+# ===== 实例数据（绝不进仓库——业务数据与运行状态）=====
 experience.md
 reports.md
 current_task.json
 
-# 运行产物与日志
+# ===== 凭证与密钥（双保险：凭证本就不在项目目录）=====
+*.token
+*secret*
+.env
+.env.*
+*.pem
+*.key
+*.p12
+knowledge/local/
+
+# ===== 运行产物与日志 =====
 *.log
 logs/
 node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tgz
+
+# ===== 运行时状态目录（任意位置，如 ops/.state/）=====
+.state/
+
+# ===== 操作系统文件 =====
 .DS_Store
+Thumbs.db
 
-# ops/ 运行时状态（本地生成）
-ops/.state/
+# ===== 编辑器 / IDE =====
+.vscode/
+.idea/
+.fleet/
+*.swp
+*.swo
+*~
 
-# 凭证防护（双保险：凭证本就不在项目目录）
-*.token
-*secret*
-knowledge/local/
+# ===== Python 产物 =====
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ===== 浏览器自动化调试产物（含业务数据，禁止入库）=====
+*.network-request
+*.network-response
+*.heapsnapshot
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+screenshots/
+tmp/
+.tmp/
+*.tmp
