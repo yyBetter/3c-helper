@@ -102,8 +102,8 @@ export function md2html(text) {
 			out.push("\n<b>" + inlineFmt(m[2]) + "</b>");
 			continue;
 		}
-		// 引用块: > text
-		if ((m = line.match(/^>\s*(.*)$/))) {
+		// 引用块: > text（esc 后 > 变 &gt;）
+		if ((m = line.match(/^&gt;\s*(.*)$/))) {
 			quoteBuf.push(inlineFmt(m[1]));
 			continue;
 		}

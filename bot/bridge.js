@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * 3C Helper — Telegram bot 桥
+ * 3C Helper — Telegram bot 桥（v2：HTML 富消息 + 表情反应）
  *
  * 职责（纯传话 + 回调分发，不解析语义）：
- * 1. 长轮询接收用户消息 → 校验白名单 → 触发 collector 任务（pi-reactor emit）
- * 2. 处理按钮回调（callback_query）：重试 / 继续 / 已登录 / 反馈
+ * 1. 长轮询接收用户消息 → 校验白名单 → 表情反应确认 → 触发 collector 任务（pi-reactor emit）
+ * 2. 处理按钮回调（callback_query）：已登录后继续
  * 3. 反馈写入 experience.md（偏好沉淀）
+ * 4. 所有消息使用 HTML parse_mode，手机端富文本渲染
  *
  * 运行：node bot/bridge.js（常驻进程）
  */
@@ -16,21 +17,31 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+	esc,
+	confirmTpl,
+	rejectTpl,
+	statusQueryTpl,
+	boardTpl,
+	healthTpl,
+	alertTpl,
+	fmtTokens,
+	fmtTime,
+} from "./format.js";
+
 // Windows 下 execFile 调 .cmd 需 shell:true
 const exec = (cmd, args) =>
 	promisify(execFile)(cmd, args, process.platform === "win32" ? { shell: true } : {});
 const HOME = homedir();
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PROJECT = dirname(__dirname); // 本文件在 bot/ 下，上一级即项目根
+const PROJECT = dirname(__dirname);
 const REACTOR = join(HOME, ".pi", "agent", "npm", "node_modules", ".bin", "pi-reactor");
 const PREFLIGHT = join(PROJECT, "ops", "preflight.sh");
-const MAX_BATCH = 10; // 单批次最大件数
-const DAILY_TOKEN_WARN = 50_000_000; // 日 token 告警阈值
-const DAILY_TOKEN_HARD = 100_000_000; // 日 token 硬上限
+const MAX_BATCH = 10;
+const DAILY_TOKEN_WARN = 50_000_000;
+const DAILY_TOKEN_HARD = 100_000_000;
 
 // ---- 跨平台 session 目录探测 ----
-// pi 把项目路径的分隔符替换为 -（Mac: /Users/xx → --Users-xx--）
-// Windows 下 \ 和 : 的编码不同，先构造候选再扫描兜底
 function getSessionDir() {
 	const sessionsRoot = join(HOME, ".pi", "agent", "sessions");
 	if (!existsSync(sessionsRoot)) return null;
@@ -38,7 +49,6 @@ function getSessionDir() {
 	for (const c of [`-${encoded}-`, `--${encoded}--`, `-${encoded}--`, `--${encoded}-`]) {
 		if (existsSync(join(sessionsRoot, c))) return join(sessionsRoot, c);
 	}
-	// 扫描兜底：按项目名匹配，最具体的优先
 	const projectName = PROJECT.split(/[/\\]/).pop();
 	const dirs = readdirSync(sessionsRoot, { withFileTypes: true })
 		.filter((d) => d.isDirectory() && d.name.includes(projectName))
@@ -79,6 +89,33 @@ async function api(method, body) {
 	}
 }
 
+/**
+ * 对用户消息打 emoji 反应
+ * @param {number} chatId
+ * @param {number} messageId
+ * @param {string} emoji — Telegram 支持的表情（失败静默忽略）
+ */
+async function react(chatId, messageId, emoji) {
+	try {
+		await fetch(`${API}/setMessageReaction`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				chat_id: chatId,
+				message_id: messageId,
+				reaction: [{ type: "emoji", emoji }],
+			}),
+		});
+	} catch { /* 反应失败不影响主流程 */ }
+}
+
+/**
+ * 发 HTML 消息（parse_mode 固定 HTML）
+ */
+async function sendHtml(chatId, text, extra = {}) {
+	return api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+}
+
 // ---- 队列状态 ----
 async function isBusy() {
 	try {
@@ -112,30 +149,36 @@ async function getTodayTokens() {
 	}
 }
 
-// ---- 系统健康检查（用户可查询）----
+// ---- 系统健康检查 ----
 async function getSystemHealth() {
 	const pf = await preflight();
 	const tokens = await getTodayTokens();
-	const tokenM = (tokens / 1_000_000).toFixed(1);
-	let chrome = "❓", reactor = "❓", bridge = "✅（自身）";
+	const tokenStr = fmtTokens(tokens);
+	let chrome = "❓", reactor = "✅ <b>运行中</b>";
 	try {
 		const r = await fetch(`http://localhost:9222/json/version`);
 		const j = await r.json();
-		chrome = `✅ ${j.Browser ?? "?"}`;
-	} catch { chrome = "🔴 不可达"; }
+		chrome = `✅ <b>正常</b> (${esc(j.Browser ?? "?")})`;
+	} catch {
+		chrome = "🔴 <b>不可达</b>";
+	}
 	try {
-		await exec(REACTOR, ["status"]); reactor = "✅ 运行中";
-	} catch { reactor = "🔴 不可达"; }
-	const tokenStatus = tokens > DAILY_TOKEN_HARD ? "🔴 硬上限" : tokens > DAILY_TOKEN_WARN ? "⚠️ 接近上限" : "✅ 正常";
-	return `🏥 系统健康检查
-──────────
-🖥 Chrome: ${chrome}
-⚙️ Reactor: ${reactor}
-🤖 Bridge: ${bridge}
-📊 今日 Token: ${tokenM}M（${tokenStatus}）
-${pf.ok ? "✅ 前置检查通过" : "⚠️ 前置检查未通过：\n" + (pf.errors || []).map((e) => `  • ${e}`).join("\n")}
-──────────
-发指令即可开始任务`;
+		await exec(REACTOR, ["status"]);
+	} catch {
+		reactor = "🔴 <b>不可达</b>";
+	}
+	const tokenStatus =
+		tokens > DAILY_TOKEN_HARD ? "🔴 硬上限"
+		: tokens > DAILY_TOKEN_WARN ? "⚠️ 接近上限"
+		: "✅ 正常";
+	return healthTpl({
+		chrome,
+		reactor,
+		tokens: tokenStr,
+		tokenStatus,
+		preflightOk: pf.ok,
+		preflightErrors: pf.errors,
+	});
 }
 
 // ---- 触发任务 ----
@@ -171,60 +214,66 @@ function appendFeedback(text) {
 	}
 }
 
-// ---- 任务状态查询（掌控感：用户随时可问"进度？"）----
+// ---- 任务状态查询 ----
 async function getTaskStatus() {
 	try {
 		const { stdout } = await exec(REACTOR, ["status"]);
 		const m = stdout.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
 		const running = m ? Number(m[2]) : 0;
-		if (!running) {
-			return "✅ 当前无任务在执行。\n发指令即可开始：\n\"采集 20\" \"更新趋势\" \"认领编辑 10\" \"今天完成 100 个认领\"";
-		}
-		const dir = getSessionDir();
-		if (!dir) return "🔧 任务执行中（无法定位日志目录）";
-		const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().reverse();
-		const latest = files[0];
-		if (!latest) return "🔧 任务执行中（无法读取日志）";
-		const lines = readFileSync(join(dir, latest), "utf8").trim().split("\n");
-		// 提取最近的思考（thinking）与业务文本（过滤技术噪音）
-		const thinks = [];
-		const texts = [];
-		for (let i = lines.length - 1; i >= 0 && (thinks.length < 1 || texts.length < 2); i--) {
-			try {
-				const d = JSON.parse(lines[i]);
-				const content = d?.message?.content;
-				if (Array.isArray(content)) {
-					for (const c of content) {
-						if (c?.type === "thinking" && c.text?.trim() && thinks.length < 1) {
-							thinks.push(c.text.trim().slice(0, 200));
-						} else if (c?.type === "text" && c.text?.trim() && texts.length < 2) {
-							const t = c.text.trim();
-							if (t.length < 15) continue;
-							if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of/.test(t)) continue;
-							texts.push(t.slice(0, 130));
-						}
-					}
-				}
-			} catch { /* 跳过坏行 */ }
-		}
-		// 尝试读 current_task.json 的结构化进度（仅 running 状态显示，避免旧数据误导）
-		let progressLine = "";
+
+		// 尝试读 current_task.json 的结构化进度
+		let taskType = null, progress = null, target = null, startTime = null, elapsedMin = null;
 		try {
 			const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
 			if (ct?.type && ct?.status === "running") {
 				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
-				progressLine = `📊 ${nameMap[ct.type] ?? ct.type} ${ct.progress ?? 0}/${ct.target ?? "?"}\n`;
+				taskType = nameMap[ct.type] ?? ct.type;
+				progress = ct.progress ?? 0;
+				target = ct.target ?? null;
+				if (ct.startedAt) {
+					startTime = fmtTime(ct.startedAt);
+					elapsedMin = Math.round((Date.now() - new Date(ct.startedAt).getTime()) / 60000);
+				}
 			}
 		} catch {}
-		const thinkLine = thinks.length ? `🧠 正在思考：${thinks[0]}\n` : "";
-		const recent = texts.length ? "• " + texts.join("\n• ") : "（正在处理页面，稍后再问）";
-		return `🔧 任务执行中…\n${progressLine}${thinkLine}📈 最近进展：\n${recent}\n\n（完成后自动推送报告）`;
+
+		if (!running) {
+			return statusQueryTpl({ running: false });
+		}
+
+		// 读最近日志获取进展文本
+		const dir = getSessionDir();
+		let recentTexts = [];
+		if (dir) {
+			const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().reverse();
+			const latest = files[0];
+			if (latest) {
+				const lines = readFileSync(join(dir, latest), "utf8").trim().split("\n");
+				for (let i = lines.length - 1; i >= 0 && recentTexts.length < 2; i--) {
+					try {
+						const d = JSON.parse(lines[i]);
+						const content = d?.message?.content;
+						if (Array.isArray(content)) {
+							for (const c of content) {
+								if (c?.type === "text" && c.text?.trim()) {
+									const t = c.text.trim();
+									if (t.length < 15) continue;
+									if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of/.test(t)) continue;
+									recentTexts.push(t.slice(0, 130));
+								}
+							}
+						}
+					} catch { /* skip */ }
+				}
+			}
+		}
+		return statusQueryTpl({ running: true, taskType, progress, target, startTime, elapsedMin, recentTexts });
 	} catch (e) {
-		return `⚠️ 查询失败：${String(e.message).slice(0, 100)}`;
+		return `⚠️ 查询失败：<code>${esc(String(e.message).slice(0, 100))}</code>`;
 	}
 }
 
-// ---- 任务看板（随时查"谁在干活"）----
+// ---- 任务看板 ----
 async function getTaskBoard() {
 	try {
 		const { stdout: statusOut } = await exec(REACTOR, ["status"]);
@@ -239,83 +288,119 @@ async function getTaskBoard() {
 			return { state: m[1], job: m[2], agent: m[3], time: m[4], dur: m[6] || (m[7] ? `${m[7]}t` : "") };
 		};
 		const items = lines.map(parse).filter(Boolean);
-		const typeNames = { trend_update: "趋势", collect: "采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "采集" };
-		let out = "📋 任务看板\n";
-		out += running > 0 ? `🔧 执行中：${running} 个\n` : "✅ 空闲：当前无任务执行\n";
-		if (pending > 0) out += `⏳ 排队中：${pending} 个\n`;
-		out += "──────────\n";
-		for (const it of items) {
-			const icon = it.state === "live" ? "🔧" : it.state === "ok" ? "✅" : "❌";
-			out += `${icon} #${it.job} ${it.agent} ${it.state === "live" ? `运行中(${it.dur})` : it.dur ? `${it.dur}` : it.state} · ${it.time}\n`;
-		}
-		out += "──────────\n发「进度」看正在执行的任务细节；直接发指令派新任务（忙时会排队/拒绝）";
-		return out;
+		return boardTpl({ running, pending, items });
 	} catch (e) {
-		return `⚠️ 看板查询失败：${String(e.message).slice(0, 100)}`;
+		return `⚠️ 看板查询失败：<code>${esc(String(e.message).slice(0, 100))}</code>`;
 	}
 }
 
+// ─── 表情反应路由 ───
+
+/**
+ * 根据用户消息内容选择 emoji 反应
+ */
+function pickReaction(text, isBusy, preflightFailed) {
+	const t = text.trim();
+	if (preflightFailed) return "🤔";
+	if (isBusy) return "🤷"; // 🤷‍♂️ 可能在某些端不显示，用 🤷
+	if (/^(进度|进展|状态|在干嘛|干嘛呢|progress|status)/i.test(t)) return "👀";
+	if (/^(任务|看板|谁在干活|队列|board|tasks?$)/i.test(t)) return "👀";
+	if (/^(系统|健康|健康检查|health|system|体检)/i.test(t)) return "👀";
+	// 默认：收到任务指令
+	return "🔥";
+}
+
 // ---- 消息处理 ----
-async function handleText(chatId, text) {
+async function handleText(chatId, text, messageId) {
 	if (chatId !== CHAT_ID) {
 		console.log(`忽略未授权消息 from ${chatId}`);
 		return;
 	}
+
+	// ── 查询类指令 ──
 	if (/^(进度|进展|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
-		await api("sendMessage", { chat_id: chatId, text: await getTaskStatus() });
+		await react(chatId, messageId, "👀");
+		await sendHtml(chatId, await getTaskStatus());
 		return;
 	}
 	if (/^(任务|看板|谁在干活|队列|board|tasks?$)/i.test(text.trim())) {
-		await api("sendMessage", { chat_id: chatId, text: await getTaskBoard() });
+		await react(chatId, messageId, "👀");
+		await sendHtml(chatId, await getTaskBoard());
 		return;
 	}
 	if (/^(系统|健康|健康检查|health|system|体检)/i.test(text.trim())) {
-		await api("sendMessage", { chat_id: chatId, text: await getSystemHealth() });
-		return;
-	}
-	if (await isBusy()) {
-		await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，完成后我会推送报告，请稍后再发指令。" });
+		await react(chatId, messageId, "👀");
+		await sendHtml(chatId, await getSystemHealth());
 		return;
 	}
 
-	// ① 前置门禁：检查环境
+	// ── 忙时拒绝 ──
+	if (await isBusy()) {
+		await react(chatId, messageId, "🤷");
+		await sendHtml(chatId, rejectTpl());
+		return;
+	}
+
+	// ── 前置门禁 ──
 	const pf = await preflight();
 	if (!pf.ok) {
-		const errs = (pf.errors || ["未知错误"]).map((e) => `• ${e}`).join("\n");
-		await api("sendMessage", {
-			chat_id: chatId,
-			text: `🚧 环境检查未通过，任务未启动：\n${errs}\n\n请修复后重试，或发「系统」查看详细状态。`,
-		});
+		await react(chatId, messageId, "🤔");
+		const errs = (pf.errors || ["未知错误"]).map((e) => esc(e)).join("\n");
+		await sendHtml(
+			chatId,
+			alertTpl({
+				emoji: "🚧",
+				title: "环境检查未通过，任务未启动",
+				body: errs,
+				hint: "修复后重试，或发「系统」查看详细状态。",
+			}),
+		);
 		return;
 	}
 
-	// ② 日 Token 预算检查
+	// ── Token 预算 ──
 	const todayTokens = await getTodayTokens();
 	if (todayTokens > DAILY_TOKEN_HARD) {
-		await api("sendMessage", {
-			chat_id: chatId,
-			text: `🔴 今日 Token 已达硬上限（${(todayTokens / 1_000_000).toFixed(0)}M），拒绝新任务。\n明天自动重置，或联系管理员手动重置。`,
-		});
+		await react(chatId, messageId, "🤔");
+		await sendHtml(
+			chatId,
+			alertTpl({
+				emoji: "🔴",
+				title: "今日 Token 已达硬上限",
+				body: `已消耗 ${fmtTokens(todayTokens)}，拒绝新任务。\n明天自动重置，或联系管理员手动重置。`,
+			}),
+		);
 		return;
 	}
+
+	// ── 确认 + 启动 ──
+	await react(chatId, messageId, "🔥");
+
 	let tokenWarning = "";
 	if (todayTokens > DAILY_TOKEN_WARN) {
-		tokenWarning = `\n⚠️ 今日已消耗 ${(todayTokens / 1_000_000).toFixed(0)}M tokens，注意控制。`;
+		tokenWarning = `⚠️ 今日已消耗 <b>${fmtTokens(todayTokens)}</b>，注意控制。`;
 	}
 
-	// ③ 批量限制提示
 	const numMatch = text.match(/(\d+)/);
 	let batchWarning = "";
 	if (numMatch && Number(numMatch[1]) > MAX_BATCH) {
-		batchWarning = `\n📌 目标 ${numMatch[1]} 件超过单批次上限 ${MAX_BATCH}，本批先做 ${MAX_BATCH} 件，完成后可发「继续」补齐。`;
+		batchWarning = `📌 目标 <b>${esc(numMatch[1])}</b> 件超过单批次上限 <b>${MAX_BATCH}</b>，本批先做 <b>${MAX_BATCH}</b> 件，完成后发「继续」补齐。`;
 	}
 
-	await api("sendMessage", { chat_id: chatId, text: `✅ 环境检查通过，任务已启动。${batchWarning}${tokenWarning}` });
+	await sendHtml(chatId, confirmTpl({ taskText: text, batchWarning, tokenWarning }));
+
 	try {
 		await emitTask(buildTask(text));
 		console.log(`[${new Date().toISOString()}] 已触发任务: ${text.slice(0, 80)}`);
 	} catch (e) {
-		await api("sendMessage", { chat_id: chatId, text: `❌ 任务启动失败：${String(e.message).slice(0, 200)}` });
+		await sendHtml(
+			chatId,
+			alertTpl({
+				emoji: "❌",
+				title: "任务启动失败",
+				body: String(e.message).slice(0, 200),
+			}),
+		);
 	}
 }
 
@@ -326,39 +411,47 @@ async function handleCallback(chatId, callbackId, data) {
 
 	if (data === "feedback:good" || data === "feedback:bad") {
 		appendFeedback(data === "good" ? "👍 满意" : "👎 有问题");
-		await api("sendMessage", { chat_id: chatId, text: "📝 反馈已记录，会用于优化后续执行。" });
+		await sendHtml(chatId, "📝 <b>反馈已记录</b>，会用于优化后续执行。");
 		return;
 	}
 	if (data === "logged_in") {
-		await api("sendMessage", { chat_id: chatId, text: "👌 已记录。请重新发送指令继续（如「认领编辑 10」「继续采集」）。" });
-		return;
-	}
-	if (data === "retry" || data === "continue") {
+		// 用户已处理登录问题，继续任务
 		if (await isBusy()) {
-			await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，请稍后再试。" });
+			await sendHtml(chatId, rejectTpl());
 			return;
 		}
-		// 前置门禁
 		const pf = await preflight();
 		if (!pf.ok) {
-			const errs = (pf.errors || ["未知错误"]).map((e) => `• ${e}`).join("\n");
-			await api("sendMessage", { chat_id: chatId, text: `🚧 环境检查未通过：\n${errs}\n\n请修复后重试。` });
+			const errs = (pf.errors || ["未知错误"]).map((e) => esc(e)).join("\n");
+			await sendHtml(
+				chatId,
+				alertTpl({
+					emoji: "🚧",
+					title: "环境检查仍未通过",
+					body: errs,
+					hint: "修复后重试。",
+				}),
+			);
 			return;
 		}
-		const taskText =
-			data === "continue"
-				? "继续执行上一个任务并补齐至目标数（参照 reports.md 最近报告的实际与目标）"
-				: "重试最近一次任务（参照 reports.md 最近报告的任务类型与目标，重新执行）";
-		await api("sendMessage", { chat_id: chatId, text: "✅ 已重新启动任务。" });
+		await sendHtml(chatId, confirmTpl({ taskText: "继续上一个任务" }));
 		try {
-			await emitTask(taskText);
+			await emitTask("继续执行上一个任务（参照 reports.md 最近报告的任务类型与目标，从中断处继续）");
 		} catch (e) {
-			await api("sendMessage", { chat_id: chatId, text: `❌ 失败：${String(e.message).slice(0, 200)}` });
+			await sendHtml(
+				chatId,
+				alertTpl({
+					emoji: "❌",
+					title: "继续失败",
+					body: String(e.message).slice(0, 200),
+				}),
+			);
 		}
+		return;
 	}
 }
 
-// ---- 长轮询（串行循环，避免并发 getUpdates 冲突）----
+// ---- 长轮询 ----
 const OFFSET_FILE = join(HOME, ".pi-reactor", "bot-offset.txt");
 let offset = (() => {
 	try {
@@ -384,7 +477,7 @@ async function poll() {
 			offset = Math.max(offset, u.update_id + 1);
 			try {
 				if (u.message?.text) {
-					await handleText(u.message.chat.id, u.message.text);
+					await handleText(u.message.chat.id, u.message.text, u.message.message_id);
 				} else if (u.callback_query) {
 					await handleCallback(
 						u.callback_query.message?.chat?.id,
@@ -406,7 +499,7 @@ async function poll() {
 	}
 }
 
-console.log(`bot bridge 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset}`);
+console.log(`bot bridge v2 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset} | HTML 模式`);
 (async () => {
 	while (true) {
 		await poll();

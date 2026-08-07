@@ -1,16 +1,25 @@
 /**
- * progress-notify — 3C Helper 进度通知扩展（v3：报告模式带按钮）
+ * progress-notify — 3C Helper 进度通知扩展（v4：HTML 格式化 + 时长追踪 + 去按钮）
  *
  * 给 Agent 注册 `progress_notify` 工具：
  * - mode=progress（默认）：阶段性进度，30 分钟内同一条消息滚动更新（editMessageText）
- * - mode=report：最终报告，总是发新消息并带操作按钮（🔁 重试 / ▶️ 继续 / 👍 / 👎），
- *   按钮回调由 bot 桥（bot/bridge.js）处理
+ * - mode=report：最终报告（新消息，无按钮——用户反馈按钮没意义）
+ *
+ * v4 变更：
+ * - 所有消息加 parse_mode: "HTML"
+ * - Agent 写的 Markdown 经 md2html() 转为 HTML
+ * - state 追踪 startTs，报告自动附「⏱ 耗时」
+ * - report 模式去掉 inline_keyboard
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { md2html, divider, fmtDuration } from "../bot/format.js";
 
 const _home = homedir();
+const __dirname = dirname(fileURLToPath(import.meta.url));
 const STATE_FILE = join(_home, ".pi-reactor", "progress-state.json");
 const CRED_FILE = join(_home, ".pi-reactor", "credentials.json");
 const SINKS_FILE = join(_home, ".pi-reactor", "sinks.json");
@@ -43,21 +52,65 @@ export default function (pi) {
 		name: "progress_notify",
 		label: "进度通知",
 		description:
-			"向用户发送一条简短的进度消息（推送到 Telegram）。用于任务执行中的分阶段汇报：任务开始、每个大步骤完成（如搜索完成/已采 N 件/回读核对中）、任务收尾。消息要求：简短（200 字以内）、带 emoji 开头、一行或两行。30 分钟内的进度会原地更新同一条消息，不会刷屏。禁止用此工具发送最终完整报告（最终报告作为任务最终输出文本返回，会自动格式化推送）。",
+			"向用户发送一条进度消息（推送到 Telegram）。用于任务执行中的分阶段汇报：任务开始、每个大步骤完成（如搜索完成/已采 N 件/回读核对中）、任务收尾。\n\n" +
+			"消息要求：简短（200 字以内）、带 emoji 开头。\n30 分钟内的进度会原地更新同一条消息，不会刷屏。\n\n" +
+			"⚠️ 禁止用此工具发送最终完整报告——最终报告用 mode=report。\n\n" +
+			"## 格式要求\n\n" +
+			"你可以用以下 Markdown 语法，系统会自动转为 Telegram 富文本（加粗/列表/链接等）：\n" +
+			"- **文字** 加粗\n" +
+			"- `文字` 行内代码\n" +
+			"- [文字](链接) 超链接\n" +
+			"- ## 小标题\n" +
+			"- - 列表项\n" +
+			"- > 引用/注意事项\n\n" +
+			"## progress 模式示例\n\n" +
+			"```\n" +
+			"🔧 选品采集 · 进行中\n" +
+			"已搜索关键词「iPhone 17 手机壳」，提取 15 个候选链接\n" +
+			"准备提交店小秘采集\n" +
+			"```\n\n" +
+			"## report 模式示例\n\n" +
+			"```\n" +
+			"## 📊 选品采集报告\n" +
+			"🎯 目标 20 · ✅ 完成 20\n" +
+			"\n" +
+			"## 📦 来源分布\n" +
+			"- 1688: 12 件\n" +
+			"- 52HQB: 8 件\n" +
+			"\n" +
+			"## 🔗 抽查（3/20）\n" +
+			"1. [iPhone 17 磁吸壳](https://detail.1688.com/offer/xxx.html)\n" +
+			"2. [AirPods 耳机壳](https://detail.1688.com/offer/yyy.html)\n" +
+			"```\n\n" +
+			"耗时和 token 消耗会自动附加到报告末尾，不需要你写。",
 		parameters: {
 			type: "object",
 			properties: {
-				message: { type: "string", description: "消息内容。progress 模式 ≤200 字；report 模式为完整报告正文（Markdown）" },
-				mode: { type: "string", enum: ["progress", "report"], description: "progress=阶段进度（默认，同一条滚动更新）；report=最终报告（新消息+操作按钮）" },
+				message: {
+					type: "string",
+					description:
+						"消息内容。可用 Markdown 语法（**加粗** / [链接](url) / ## 标题 / - 列表 / > 引用）。" +
+						"progress 模式 ≤200 字；report 模式为完整报告正文。",
+				},
+				mode: {
+					type: "string",
+					enum: ["progress", "report"],
+					description:
+						"progress=阶段进度（默认，同一条滚动更新）；report=最终报告（新消息）",
+				},
 			},
 			required: ["message"],
 		},
 		async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
 			const mode = params?.mode === "report" ? "report" : "progress";
-			const msg = String(params?.message ?? "").trim().slice(0, 4000);
-			if (!msg) {
+			const raw = String(params?.message ?? "").trim().slice(0, 4000);
+			if (!raw) {
 				return { content: [{ type: "text", text: "空消息，未发送" }], details: {} };
 			}
+
+			// Markdown → HTML
+			const html = md2html(raw);
+
 			const token = getBotToken();
 			const chatId = getChatId();
 			if (!token || !chatId) {
@@ -67,63 +120,92 @@ export default function (pi) {
 				};
 			}
 
-			let state = { messageId: null, chatId: null, ts: 0 };
+			// ── 读取 state（含 startTs 追踪任务开始时间）──
+			let state = { messageId: null, chatId: null, ts: 0, startTs: 0 };
 			try {
-				if (existsSync(STATE_FILE)) state = JSON.parse(readFileSync(STATE_FILE, "utf8"));
+				if (existsSync(STATE_FILE)) state = { ...state, ...JSON.parse(readFileSync(STATE_FILE, "utf8")) };
 			} catch { /* 状态文件损坏则发新消息 */ }
 
-			const canEdit = state?.messageId && state?.chatId === chatId && Date.now() - (state?.ts ?? 0) < TTL_MS;
+			// 如果是新任务（state 过期或无 startTs），记录开始时间
+			const now = Date.now();
+			const isStale = !state.messageId || state.chatId !== chatId || now - (state.ts ?? 0) > TTL_MS;
+			if (isStale) {
+				state.startTs = now;
+			}
+
+			// ── report 模式：追加耗时统计 ──
+			let finalHtml = html;
+			if (mode === "report" && state.startTs) {
+				const dur = fmtDuration(now - state.startTs);
+				finalHtml = html + `\n\n${divider()}\n⏱ 耗时 <b>${dur}</b>`;
+			}
+
+			const canEdit =
+				mode === "progress" &&
+				state.messageId &&
+				state.chatId === chatId &&
+				now - (state.ts ?? 0) < TTL_MS;
 
 			if (canEdit) {
 				const r = await fetch(`https://api.telegram.org/bot${token}/editMessageText`, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ chat_id: chatId, message_id: state.messageId, text: msg }),
+					body: JSON.stringify({
+						chat_id: chatId,
+						message_id: state.messageId,
+						text: finalHtml,
+						parse_mode: "HTML",
+						disable_web_page_preview: true,
+					}),
 				});
 				const j = await r.json();
 				if (j.ok) {
-					return { content: [{ type: "text", text: `✅ 进度已更新：${msg}` }], details: { mode: "edited", sent: msg } };
+					// 更新 ts 但保留 startTs
+					try {
+						writeFileSync(
+							STATE_FILE,
+							JSON.stringify({ ...state, ts: now }),
+						);
+					} catch { /* ignore */ }
+					return {
+						content: [{ type: "text", text: `✅ 进度已更新：${raw.slice(0, 80)}` }],
+						details: { mode: "edited" },
+					};
 				}
 				// 编辑失败（消息过期/被删）→ 落到发新消息
 			}
 
+			// ── 发新消息 ──
 			const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(
-					mode === "report"
-						? {
-								chat_id: chatId,
-								text: msg,
-								disable_web_page_preview: true,
-								reply_markup: {
-									inline_keyboard: [
-										[
-											{ text: "🔁 重试", callback_data: "retry" },
-											{ text: "▶️ 继续补齐", callback_data: "continue" },
-										],
-										[
-											{ text: "👍 满意", callback_data: "feedback:good" },
-											{ text: "👎 有问题", callback_data: "feedback:bad" },
-										],
-									],
-								},
-							}
-						: { chat_id: chatId, text: msg, disable_web_page_preview: true },
-				),
+				body: JSON.stringify({
+					chat_id: chatId,
+					text: finalHtml,
+					parse_mode: "HTML",
+					disable_web_page_preview: true,
+				}),
 			});
 			const j = await r.json();
 			if (j.ok) {
 				try {
 					writeFileSync(
 						STATE_FILE,
-						JSON.stringify({ messageId: j.result.message_id, chatId, ts: Date.now() }),
+						JSON.stringify({
+							messageId: j.result.message_id,
+							chatId,
+							ts: now,
+							startTs: state.startTs || now, // 保留已记录的开始时间
+						}),
 					);
-				} catch { /* 状态写失败不影响发送 */ }
-				return { content: [{ type: "text", text: `✅ 进度已发送：${msg}` }], details: { mode: "sent", sent: msg } };
+				} catch { /* ignore */ }
+				return {
+					content: [{ type: "text", text: `✅ ${mode === "report" ? "报告" : "进度"}已发送` }],
+					details: { mode: "sent" },
+				};
 			}
 			return {
-				content: [{ type: "text", text: `⚠️ 进度发送失败：${String(j.description ?? "unknown")}` }],
+				content: [{ type: "text", text: `⚠️ 发送失败：${String(j.description ?? "unknown")}` }],
 				details: { error: j },
 			};
 		},
