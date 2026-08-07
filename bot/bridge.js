@@ -236,13 +236,14 @@ async function currentTaskInfo() {
 	try {
 		const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
 		if (ct?.type && ct?.status === "running") {
-			const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
+			const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", claim_edit_verify: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
 			info.taskType = nameMap[ct.type] ?? ct.type;
 			info.progress = ct.progress ?? null;
 			info.target = ct.target ?? null;
-			if (ct.startedAt) {
-				info.startTime = fmtTime(ct.startedAt);
-				info.elapsedMin = Math.round((Date.now() - new Date(ct.startedAt).getTime()) / 60000);
+			// ⚠️ 2026-08-07 修复：文件字段是 started_at（下划线），原读 startedAt 永远拿不到
+			if (ct.started_at) {
+				info.startTime = fmtTime(ct.started_at);
+				info.elapsedMin = Math.round((Date.now() - new Date(ct.started_at).getTime()) / 60000);
 			}
 		}
 	} catch {}
@@ -301,10 +302,12 @@ async function getTaskBoard() {
 		const { stdout: runsOut } = await exec(REACTOR, ["runs", "--limit", "6"]);
 		const lines = runsOut.trim().split("\n").filter(Boolean);
 		const parse = (l) => {
-			// CLI 输出中断为 intr 简写，映射为 interrupted
-			const m = l.match(/^(live|ok|failed|interrupted|intr)\s+#(\d+)\s+(\S+)\s+(\S+)(?:\s+\((running\s+([^)]+)|(\d+)t)\))?/);
+			// 实测格式（2026-08-07）：
+			//   ok   #33 collector 2954619t  2026-08-07T07:54:03.732Z  <sid>
+			//   intr #34 collector 2026-08-07T08:22:55.349Z  <sid>   （中断行无 token，下一行为错误详情）
+			const m = l.match(/^(live|ok|failed|interrupted|intr)\s+#(\d+)\s+(\S+)\s+(?:\(running\s+([^)]+)\)|(\d+)t\s+)?(\S+)?/);
 			if (!m) return null;
-			return { state: m[1] === "intr" ? "interrupted" : m[1], job: m[2], agent: m[3], time: m[4], dur: m[6] || (m[7] ? `${m[7]}t` : "") };
+			return { state: m[1] === "intr" ? "interrupted" : m[1], job: m[2], agent: m[3], time: m[6], dur: m[4] || (m[5] ? `${m[5]}t` : "") };
 		};
 		const items = lines.map(parse).filter(Boolean);
 		return boardTpl({ running, pending, items });

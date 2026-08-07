@@ -130,7 +130,8 @@ export default function (pi) {
 
 			// 如果是新任务（state 过期或无 startTs），记录开始时间
 			const now = Date.now();
-			const isStale = !state.messageId || state.chatId !== chatId || now - (state.ts ?? 0) > TTL_MS;
+			// ⚠️ 2026-08-07 修复：startTs=0 也视为新任务（report 结束后已清零，避免 <30min 连续任务耗时虚高）
+			const isStale = !state.messageId || state.chatId !== chatId || !state.startTs || now - (state.ts ?? 0) > TTL_MS;
 			if (isStale) {
 				state.startTs = now;
 			}
@@ -197,7 +198,8 @@ export default function (pi) {
 							messageId: j.result.message_id,
 							chatId,
 							ts: now,
-							startTs: state.startTs || now, // 保留已记录的开始时间
+							// ⚠️ 2026-08-07 修复：report = 任务结束，startTs 清零，下次 progress 视为新任务（防耗时跨任务污染）
+							startTs: mode === "report" ? 0 : state.startTs || now,
 						}),
 					);
 				} catch { /* ignore */ }

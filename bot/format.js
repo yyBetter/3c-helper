@@ -271,12 +271,13 @@ export function boardTpl(data) {
 	msg += "\n";
 	// token 可读化：2954619t → 3.0M；状态图标：interrupted → ⚠️
 	const fmtDur = (d) => (d ? d.replace(/(\d+)t$/, (_, n) => fmtTokens(Number(n))) : d);
+	const fmtT = (t) => (/^\d{4}-\d{2}-\d{2}T/.test(String(t ?? "")) ? fmtTime(t) : t); // ISO 时间戳 → HH:MM
 	const iconFor = (st) => (st === "live" ? "🔧" : st === "ok" ? "✅" : st === "interrupted" ? "⚠️" : "❌");
 	for (const it of data.items) {
 		const tail = it.state === "live"
 			? `运行中(${esc(it.dur)})`
 			: it.dur ? esc(fmtDur(it.dur)) : esc(it.state);
-		msg += `${iconFor(it.state)} #${esc(it.job)} ${esc(it.agent)} ${tail} · ${esc(it.time)}\n`;
+		msg += `${iconFor(it.state)} #${esc(it.job)} ${esc(it.agent)} ${tail} · ${esc(fmtT(it.time))}\n`;
 	}
 	msg += `\n<i>发「进度」看详情 · 直接发指令派新任务</i>`;
 	return msg;
