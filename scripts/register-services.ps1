@@ -28,15 +28,12 @@ $piNodeDir = Get-ChildItem -Path "$env:USERPROFILE\.local\share\pi-node" -Direct
 	Sort-Object Name -Descending | Select-Object -First 1
 $nodePath = if ($piNodeDir) { Join-Path $piNodeDir.FullName "lib\node_modules" } else { "" }
 $reactorBin = Join-Path $env:USERPROFILE ".pi\agent\npm\node_modules\.bin\pi-reactor"
+$reactorCmd = if (Test-Path "$reactorBin.cmd") { "$reactorBin.cmd" } else { $reactorBin }
 
-if (-not (Test-Path $reactorBin)) {
-	# Windows 可能是 .cmd
-	$reactorCmd = "$reactorBin.cmd"
-	if (-not (Test-Path $reactorCmd)) {
-		Write-Host "找不到 pi-reactor: $reactorBin" -ForegroundColor Red
-		Write-Host "请确认已执行: pi install npm:pi-reactor" -ForegroundColor Yellow
-		exit 1
-	}
+if (-not (Test-Path $reactorCmd)) {
+	Write-Host "找不到 pi-reactor: $reactorCmd" -ForegroundColor Red
+	Write-Host "请确认已执行: pi install npm:pi-reactor" -ForegroundColor Yellow
+	exit 1
 }
 
 # ── 日志目录 ──
@@ -46,13 +43,22 @@ if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Forc
 # ── 1. pi-reactor daemon ──
 Write-Host "`n[1/2] 注册 pi-reactor daemon..." -ForegroundColor Cyan
 
-# 生成 daemon 启动包装脚本（带 NODE_PATH）
+# 生成 daemon 启动包装脚本（NSSM 调用）
+# 注意：NSSM 默认以 LocalSystem 运行，USERPROFILE 指向 systemprofile——
+# 必须显式设回部署用户，否则 node 的 os.homedir() 读到错误目录，
+# daemon 与 CLI 看到不同的 ~/.pi-reactor 配置（2026-08-08 修复）。
 $daemonWrapper = Join-Path $PROJECT_DIR "scripts\start-daemon.ps1"
-$envLine = if ($nodePath) { "`$env:NODE_PATH = '$nodePath'" } else { "# NODE_PATH not set" }
+$envLines = @(
+	"`$env:USERPROFILE = '$env:USERPROFILE'",
+	"`$env:HOME = '$env:USERPROFILE'"
+)
+if ($nodePath) { $envLines += "`$env:NODE_PATH = '$nodePath'" }
+$envBlock = $envLines -join "`n"
 @"
 # pi-reactor daemon 启动脚本（NSSM 调用）
-$envLine
-& "$reactorBin" serve
+$envBlock
+
+& "$reactorCmd" serve
 "@ | Set-Content $daemonWrapper -Encoding UTF8
 
 nssm stop pi-reactor 2>$null
@@ -67,19 +73,22 @@ nssm set pi-reactor Start SERVICE_AUTO_START
 Start-Service pi-reactor
 Write-Host "  [OK] pi-reactor daemon 已注册并启动" -ForegroundColor Green
 
-# ── 2. bot bridge ──
+# ── 2. bot bridge（同样走 wrapper：NSSM LocalSystem 需要 USERPROFILE 注入）──
 Write-Host "`n[2/2] 注册 bot bridge..." -ForegroundColor Cyan
 
 $bridgeWrapper = Join-Path $PROJECT_DIR "scripts\start-bridge.ps1"
 @"
 # bot bridge 启动脚本（NSSM 调用）
+`$env:USERPROFILE = '$env:USERPROFILE'
+`$env:HOME = '$env:USERPROFILE'
+
 Set-Location "$PROJECT_DIR"
 node "bot\bridge.js"
 "@ | Set-Content $bridgeWrapper -Encoding UTF8
 
 nssm stop 3c-helper-bot 2>$null
 nssm remove 3c-helper-bot confirm 2>$null
-nssm install 3c-helper-bot "node.exe" "`"$PROJECT_DIR\bot\bridge.js`""
+nssm install 3c-helper-bot "powershell.exe" "-ExecutionPolicy Bypass -File `"$bridgeWrapper`""
 nssm set 3c-helper-bot AppDirectory $PROJECT_DIR
 nssm set 3c-helper-bot AppStdout "$logDir\bot-stdout.log"
 nssm set 3c-helper-bot AppStderr "$logDir\bot-stderr.log"

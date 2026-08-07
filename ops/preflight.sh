@@ -8,5 +8,6 @@ if [[ ${#errors[@]} -eq 0 ]]; then
   echo '{"ok":true}'
   exit 0
 fi
-python3 -c "import json,sys;print(json.dumps({'ok':False,'errors':sys.argv[1:]}))" "${errors[@]}"
+# Windows 无 python3——用 node 输出 JSON（node 必装；Git Bash 继承系统 PATH）
+node -e "const e = process.argv.slice(1); console.log(JSON.stringify({ok:false, errors:e}))" "${errors[@]}"
 exit 1

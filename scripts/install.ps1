@@ -105,7 +105,7 @@ $canaryPath = "$env:LOCALAPPDATA\Google\Chrome Canary\Application\chrome.exe"
 if (Test-Path $canaryPath) {
 	Write-OK "Chrome Canary 已安装"
 } else {
-	Install-WithWinget "Google.ChromeCanary" "chrome"  # 可能不识别 displayName
+	Install-WithWinget "Google.Chrome.Canary" "chrome"  # winget 包 ID 实测为 Google.Chrome.Canary（2026-08-08 修正）
 	if (-not (Test-Path $canaryPath)) {
 		Write-Warn "Chrome Canary 未自动安装，请从 https://www.google.com/chrome/canary/ 手动下载安装"
 	}
@@ -167,6 +167,15 @@ if (Test-Command pi) {
 		Write-Warn "pi install npm:pi-reactor 失败: $_"
 		Write-Info "可稍后手动执行: pi install npm:pi-reactor"
 	}
+
+	Write-Info "安装 pi-browser-use 扩展（collector 浏览器工具，必需）..."
+	try {
+		pi install "npm:@amaster.ai/pi-browser-use"
+		Write-OK "pi-browser-use 已安装"
+	} catch {
+		Write-Warn "pi install npm:@amaster.ai/pi-browser-use 失败: $_"
+		Write-Info "可稍后手动执行: pi install npm:@amaster.ai/pi-browser-use"
+	}
 } else {
 	Write-Err "pi 命令不可用——npm 全局安装可能未加入 PATH"
 	Write-Info "尝试找到 pi: $(npm config get prefix)\bin\pi"
@@ -213,26 +222,34 @@ if (-not $botToken) { Write-Warn "未输入 bot token，稍后可用 /reactor se
 $chatId = Read-Host "请输入授权用户的 Telegram Chat ID（如 8149146398）"
 if (-not $chatId) { Write-Warn "未输入 chatId，稍后可用 reactor_config_set 手动设置" }
 
-# 存储 bot token（凭证）
+# ── reactor CLI 路径（Windows 下必须用 .cmd，PowerShell & 不解析 PATHEXT）──
+$reactorBin = Join-Path $env:USERPROFILE ".pi\agent\npm\node_modules\.bin\pi-reactor"
+$reactorCmd = if (Test-Path "$reactorBin.cmd") { "$reactorBin.cmd" } else { $reactorBin }
+if (-not (Test-Path $reactorCmd)) {
+	Write-Warn "找不到 pi-reactor CLI: $reactorCmd（可稍后手动配置 reactor，见脚本注释）"
+}
+
+# 存储 bot token（凭证，值从 stdin 读，不落命令行）
 if ($botToken) {
 	Write-Info "存储 Telegram bot token..."
 	try {
-		pi-reactor secret set telegram.botToken $botToken 2>$null
-		Write-OK "Bot token 已存储"
+		$botToken | & $reactorCmd secret set telegram botToken 2>$null
+		if ($LASTEXITCODE -eq 0) { Write-OK "Bot token 已存储" }
+		else { Write-Warn "pi-reactor secret set 返回非零（$LASTEXITCODE）" }
 	} catch {
-		Write-Warn "pi-reactor secret 命令不可用，稍后手动执行: pi-reactor secret set telegram.botToken <token>"
+		Write-Warn "pi-reactor secret 命令不可用，稍后手动执行: <token> | pi-reactor secret set telegram botToken"
 	}
 }
 
 # 配置 sink（Telegram）
 if ($chatId) {
-	$sinkJson = @{ kind = "telegram"; chatId = [int64]$chatId } | ConvertTo-Json -Compress
 	Write-Info "配置 Telegram sink..."
 	try {
-		pi-reactor sink add telegram $sinkJson 2>$null
-		Write-OK "Sink 已配置"
+		& $reactorCmd sink add telegram --kind telegram --chat-id $chatId 2>$null
+		if ($LASTEXITCODE -eq 0) { Write-OK "Sink 已配置" }
+		else { Write-Warn "sink add 返回非零（$LASTEXITCODE）" }
 	} catch {
-		Write-Warn "sink 配置失败，稍后手动配置"
+		Write-Warn "sink 配置失败，稍后手动执行: pi-reactor sink add telegram --kind telegram --chat-id <id>"
 	}
 }
 
@@ -253,23 +270,19 @@ if (-not (Test-Path $browserExtPath)) {
 	if ($found) { $browserExtPath = $found.FullName }
 }
 
-$agentConfig = @{
-	cwd       = $PROJECT_DIR
-	provider  = "opencode-go"
-	modelId   = "deepseek-v4-flash"
-	extensions = @($browserExtPath) + $projectExtensions
-	maxDurationS = 7200
-} | ConvertTo-Json -Depth 3
-
 Write-Info "配置 collector agent..."
+$agentArgs = @("agent", "add", "collector", "--cwd", $PROJECT_DIR, "--model", "opencode-go/deepseek-v4-flash", "--max-duration", "2h", "--thinking-level", "medium")
+foreach ($ext in (@($browserExtPath) + $projectExtensions)) {
+	if ($ext -and (Test-Path $ext)) { $agentArgs += @("--extension", $ext) }
+	else { Write-Warn "扩展文件不存在，跳过: $ext" }
+}
 try {
-	pi-reactor agent add collector $agentConfig 2>$null
-	Write-OK "Agent 已配置"
+	& $reactorCmd @agentArgs 2>$null
+	if ($LASTEXITCODE -eq 0) { Write-OK "Agent 已配置" }
+	else { Write-Warn "agent add 返回非零（$LASTEXITCODE）" }
 } catch {
-	Write-Warn "agent 配置失败，稍后手动配置（参考 scripts/windows-agent-config.json）"
-	# 输出配置模板供手动使用
-	$agentConfig | Set-Content (Join-Path $PROJECT_DIR "scripts\windows-agent-config.json") -Encoding UTF8
-	Write-Info "配置模板已保存到 scripts\windows-agent-config.json"
+	Write-Warn "agent 配置失败，稍后手动执行:"
+	Write-Info "  pi-reactor agent add collector --cwd <项目目录> --model opencode-go/deepseek-v4-flash --max-duration 2h --thinking-level medium --extension <pi-browser-use index.js> --extension <progress-notify.js> --extension <inspect-images.js>"
 }
 
 # ── 5. NSSM 服务注册 ──────────────────────────────
@@ -280,7 +293,11 @@ $piNodeDir = Get-ChildItem -Path "$env:USERPROFILE\.local\share\pi-node" -Direct
 	Sort-Object Name -Descending | Select-Object -First 1
 $nodePath = if ($piNodeDir) { Join-Path $piNodeDir.FullName "lib\node_modules" } else { "" }
 
-$reactorBin = Join-Path $env:USERPROFILE ".pi\agent\npm\node_modules\.bin\pi-reactor"
+# reactor CLI 路径复用第 4 步的 $reactorCmd（.cmd 优先，PowerShell & 不解析 PATHEXT）
+if (-not $reactorCmd) {
+	$reactorBin = Join-Path $env:USERPROFILE ".pi\agent\npm\node_modules\.bin\pi-reactor"
+	$reactorCmd = if (Test-Path "$reactorBin.cmd") { "$reactorBin.cmd" } else { $reactorBin }
+}
 
 if ($SKIP_NSSM -or -not $nssmOk) {
 	Write-Warn "跳过 NSSM 服务注册（非管理员或 NSSM 未安装）"
@@ -289,13 +306,22 @@ if ($SKIP_NSSM -or -not $nssmOk) {
 	# 5a. pi-reactor daemon
 	Write-Info "注册 pi-reactor daemon 服务..."
 
-	# 生成 daemon 启动包装脚本（带 NODE_PATH）
+	# 生成 daemon 启动包装脚本（NSSM 调用）
+	# 注意：NSSM 默认以 LocalSystem 运行，USERPROFILE 指向 systemprofile——
+	# 必须显式设回部署用户，否则 node 的 os.homedir() 读到错误目录，
+	# daemon 与 CLI 看到不同的 ~/.pi-reactor 配置（2026-08-08 修复）。
 	$daemonWrapper = Join-Path $PROJECT_DIR "scripts\start-daemon.ps1"
-	$envPrefix = if ($nodePath) { "`$env:NODE_PATH = '$nodePath';" } else { "" }
+	$envLines = @(
+		"`$env:USERPROFILE = '$env:USERPROFILE'",
+		"`$env:HOME = '$env:USERPROFILE'"
+	)
+	if ($nodePath) { $envLines += "`$env:NODE_PATH = '$nodePath'" }
+	$envBlock = $envLines -join "`n"
 	@"
 # pi-reactor daemon 启动脚本（NSSM 调用）
-$envPrefix
-& "$reactorBin" serve
+$envBlock
+
+& "$reactorCmd" serve
 "@ | Set-Content $daemonWrapper -Encoding UTF8
 
 	try {
@@ -316,11 +342,14 @@ $envPrefix
 	Start-Service pi-reactor
 	Write-OK "pi-reactor daemon 服务已注册并启动"
 
-	# 5b. bot bridge
+	# 5b. bot bridge（同样走 wrapper：NSSM LocalSystem 需要 USERPROFILE 注入）
 	Write-Info "注册 bot bridge 服务..."
 	$bridgeWrapper = Join-Path $PROJECT_DIR "scripts\start-bridge.ps1"
 	@"
 # bot bridge 启动脚本（NSSM 调用）
+`$env:USERPROFILE = '$env:USERPROFILE'
+`$env:HOME = '$env:USERPROFILE'
+
 Set-Location "$PROJECT_DIR"
 node "bot\bridge.js"
 "@ | Set-Content $bridgeWrapper -Encoding UTF8
@@ -330,7 +359,7 @@ node "bot\bridge.js"
 		nssm remove 3c-helper-bot confirm 2>$null
 	} catch {}
 
-	nssm install 3c-helper-bot "node.exe" "`"$PROJECT_DIR\bot\bridge.js`""
+	nssm install 3c-helper-bot "powershell.exe" "-ExecutionPolicy Bypass -File `"$bridgeWrapper`""
 	nssm set 3c-helper-bot AppDirectory $PROJECT_DIR
 	nssm set 3c-helper-bot AppStdout "$PROJECT_DIR\logs\bot-stdout.log"
 	nssm set 3c-helper-bot AppStderr "$PROJECT_DIR\logs\bot-stderr.log"
@@ -365,8 +394,9 @@ Write-Host @"
 
 4. 确认 API key：
    - opencode-go key（用于 deepseek-v4-flash 模型）
-   执行: pi-reactor secret 查看已存凭证
-   或手动编辑 %USERPROFILE%\.pi\agent\auth.json
+   编辑 %USERPROFILE%\.pi\agent\auth.json（新增条目：
+   {"opencode-go":{"type":"api_key","key":"<你的key>"}}）
+   或执行: <key> | pi-reactor secret set ...（pi 模型凭证走 auth.json）
 
 ========================================
 "@ -ForegroundColor Yellow
@@ -387,8 +417,9 @@ switch ($choice) {
 	"1" {
 		Write-Info "触发：更新趋势..."
 		try {
-			pi-reactor emit --agent collector --task "更新趋势：拉取趋势来源，提炼找品方向，产出小报告推 Telegram" --notify telegram
-			Write-OK "任务已触发，请关注 Telegram 收取报告"
+			& $reactorCmd emit --agent collector --task "更新趋势：拉取趋势来源，提炼找品方向，产出小报告推 Telegram" --notify telegram
+			if ($LASTEXITCODE -eq 0) { Write-OK "任务已触发，请关注 Telegram 收取报告" }
+			else { Write-Err "触发失败（退出码 $LASTEXITCODE）" }
 		} catch {
 			Write-Err "触发失败: $_"
 		}
@@ -396,8 +427,9 @@ switch ($choice) {
 	"2" {
 		Write-Info "触发：采集 5 件..."
 		try {
-			pi-reactor emit --agent collector --task "选品采集 5：新增 5 个候选进店小秘未认领区，筛后不足报告说明" --notify telegram
-			Write-OK "任务已触发，请关注 Telegram 收取报告"
+			& $reactorCmd emit --agent collector --task "选品采集 5：新增 5 个候选进店小秘未认领区，筛后不足报告说明" --notify telegram
+			if ($LASTEXITCODE -eq 0) { Write-OK "任务已触发，请关注 Telegram 收取报告" }
+			else { Write-Err "触发失败（退出码 $LASTEXITCODE）" }
 		} catch {
 			Write-Err "触发失败: $_"
 		}
@@ -419,10 +451,14 @@ Write-Host @"
 常用操作：
   • 启动服务:   Start-Service pi-reactor; Start-Service 3c-helper-bot
   • 停止服务:   Stop-Service pi-reactor; Stop-Service 3c-helper-bot
-  • 查看状态:   pi-reactor status
+  • 查看状态:   ~/.pi/agent/npm/node_modules/.bin/pi-reactor status
   • 查看日志:   Get-Content $PROJECT_DIR\logs\daemon-stderr.log -Tail 50
   • 启动浏览器: powershell -File $PROJECT_DIR\scripts\start-canary.ps1
+  • 升级:       powershell -File $PROJECT_DIR\scripts\update.ps1
   • Telegram:   直接给 bot 发消息即可（如「更新趋势」「采集 20」）
+
+提示: pi-reactor 命令不在系统 PATH，需写完整路径（如上），
+或将其加入 PATH：$env:USERPROFILE\.pi\agent\npm\node_modules\.bin
 
 日志目录: $PROJECT_DIR\logs\
 项目目录: $PROJECT_DIR
