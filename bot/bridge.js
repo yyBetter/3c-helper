@@ -141,6 +141,37 @@ async function getTaskStatus() {
 	}
 }
 
+// ---- 任务看板（随时查"谁在干活"）----
+async function getTaskBoard() {
+	try {
+		const { stdout: statusOut } = await exec(REACTOR, ["status"]);
+		const qm = statusOut.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
+		const pending = qm ? Number(qm[1]) : 0;
+		const running = qm ? Number(qm[2]) : 0;
+		const { stdout: runsOut } = await exec(REACTOR, ["runs", "--limit", "6"]);
+		const lines = runsOut.trim().split("\n").filter(Boolean);
+		const parse = (l) => {
+			const m = l.match(/^(live|ok|failed|interrupted)\s+#(\d+)\s+(\S+)\s+(\S+)(?:\s+\((running\s+([^)]+)|(\d+)t)\))?/);
+			if (!m) return null;
+			return { state: m[1], job: m[2], agent: m[3], time: m[4], dur: m[6] || (m[7] ? `${m[7]}t` : "") };
+		};
+		const items = lines.map(parse).filter(Boolean);
+		const typeNames = { trend_update: "趋势", collect: "采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "采集" };
+		let out = "📋 任务看板\n";
+		out += running > 0 ? `🔧 执行中：${running} 个\n` : "✅ 空闲：当前无任务执行\n";
+		if (pending > 0) out += `⏳ 排队中：${pending} 个\n`;
+		out += "──────────\n";
+		for (const it of items) {
+			const icon = it.state === "live" ? "🔧" : it.state === "ok" ? "✅" : "❌";
+			out += `${icon} #${it.job} ${it.agent} ${it.state === "live" ? `运行中(${it.dur})` : it.dur ? `${it.dur}` : it.state} · ${it.time}\n`;
+		}
+		out += "──────────\n发「进度」看正在执行的任务细节；直接发指令派新任务（忙时会排队/拒绝）";
+		return out;
+	} catch (e) {
+		return `⚠️ 看板查询失败：${String(e.message).slice(0, 100)}`;
+	}
+}
+
 // ---- 消息处理 ----
 async function handleText(chatId, text) {
 	if (chatId !== CHAT_ID) {
@@ -149,6 +180,10 @@ async function handleText(chatId, text) {
 	}
 	if (/^(进度|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
 		await api("sendMessage", { chat_id: chatId, text: await getTaskStatus() });
+		return;
+	}
+	if (/^(任务|看板|谁在干活|队列|board|tasks?$)/i.test(text.trim())) {
+		await api("sendMessage", { chat_id: chatId, text: await getTaskBoard() });
 		return;
 	}
 	if (await isBusy()) {
