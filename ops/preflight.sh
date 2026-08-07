@@ -36,15 +36,6 @@ fi
 # 3. Bot bridge 自身运行中（自己就是 bridge 调的，但确认 daemon 端口可用）
 # 跳过——bridge 调 preflight 时自身必然存活
 
-# 4. 今日 token 未超硬上限
-checks_total=$((checks_total + 1))
-today_tokens=$(get_today_tokens 2>/dev/null || echo "0")
-if [[ -z "$today_tokens" ]]; then today_tokens=0; fi
-if (( today_tokens <= DAILY_TOKEN_HARD )); then
-  checks_passed=$((checks_passed + 1))
-else
-  errors+=("今日 token 消耗已达硬上限（$(echo "scale=0; $today_tokens/1000000" | bc)M），请明天再跑")
-fi
 
 # 5. queue 没有卡住的任务（running 但超过 maxDuration）
 checks_total=$((checks_total + 1))

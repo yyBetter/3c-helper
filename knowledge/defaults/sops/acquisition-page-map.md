@@ -68,7 +68,7 @@
 | `/api/crawl/count.json` | GET | `state=all\|no\|claimed`、`collectStatus=CLAIM_TAB\|FAILED_TAB\|COLLECTING`、`pageNo/pageSize/site=all` | **计数回读**（实测 200）：`data.state.{all,no,claimed}` + `data.collectStatus.{SUCCESS,LEGACY,FAILED,COLLECTING,SKIPPED,FAILED_TAB}` |
 | `/api/crawl/crawl.json` | POST form | `{urls:<多行链接>, repeatCheck:1, oneKeyPubliush:""}` | **链接采集提交**；返回 `data` = uuid（进程号） |
 | `/api/checkProcess.json` | POST form | `{uuid}` | **进度轮询**：返回 `processMsg`；`code=0` 完成（`data.bor.successList/failList`、`data.stat`）；`-1` 失败；`-10` 需 1688 授权；`-11` 授权失效 |
-| `/api/crawl/list.json` | POST form | 同 count 参数 + 分页 | 列表数据（读行可走此接口，比 DOM 快） |
+| `/api/crawl/list.json` | POST form | 同 count 参数 + 分页 | ⚠️ **2026-08-07 验证 A：GET query 与 POST form 均返回空列表（参数格式未知），不可依赖**；读行用页面 DOM `tr.vxe-body--row` |
 | `/api/crawl/delete.json` / `batchDelete.json` | GET/POST | ids | 删除采集记录 |
 | `/api/crawl/crawlNewTaskGray.json` | GET | — | 新任务灰度开关探测（无需调用） |
 
