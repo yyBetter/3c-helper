@@ -52,9 +52,9 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 ## 待办（详见 TODO.md）
 
 - ✅ 认领编辑收尾（剩余件）已由 60 件全链路任务消化（2026-08-08）
-- 🟡 Windows 跨平台 ✅ 代码+脚本已完成，真机验收待执行（scripts/install.ps1 + scripts/register-services.ps1）
+- 🟡 Windows 跨平台：✅ 代码+脚本已完成且修复（2026-08-08：install.ps1/register-services.ps1 七处修复 + update.ps1 新增 + v0.1.0 tag 已推）——**真机验收待执行**（方案见 DEPLOYMENT-WINDOWS.md）
 - 🟡 规模化验证：60 件/批已验证（1.35min/件含风控异常）；1000 件/天仍需分批+cron+日预算决策
-- 🟢 部署包 / 规模化 cron（60 件/批已验证，1000 件/天 = 分批+cron+日预算决策）
+- 🟢 部署包 / 规模化 cron：Windows 部署方案已定稿（DEPLOYMENT-WINDOWS.md，v0.1.0 基线已推）；规模化 cron（60 件/批已验证，1000 件/天 = 分批+cron+日预算决策）待用户决策
 
 ## 注意
 

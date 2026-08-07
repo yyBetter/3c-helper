@@ -123,10 +123,11 @@
 ## 5. 工作量
 
 | 任务 | 量 | 状态 |
-|---|---|---|
+|---|---|---|---|
 | 代码跨平台化（bot 桥/扩展路径） | ~30 分钟 | ✅ 已完成 |
-| install.ps1 + register-services.ps1 | ~2 小时 | ✅ 已完成 |
-| 真机验收（含踩坑修复） | 1 天 | ⏳ 待执行 |
+| install.ps1 + register-services.ps1 | ~2 小时 | ✅ 已完成 + 修复（2026-08-08 七处 bug，见 DEPLOYMENT-WINDOWS.md §1.3） |
+| update.ps1 一键升级 | ~1 小时 | ✅ 已完成（2026-08-08，git tag 升级/回滚） |
+| 真机验收（含踩坑修复） | 1 天 | ⏳ 待执行（清单见 §4 + DEPLOYMENT-WINDOWS.md 阶段 3/4） |
 | 用户文档（Windows 版使用说明） | 随部署包 | 📝 install.ps1 内含指引 |
 
 ## 6. Windows 部署快速指引
