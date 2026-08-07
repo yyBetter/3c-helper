@@ -178,7 +178,7 @@ async function handleText(chatId, text) {
 		console.log(`忽略未授权消息 from ${chatId}`);
 		return;
 	}
-	if (/^(进度|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
+	if (/^(进度|进展|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
 		await api("sendMessage", { chat_id: chatId, text: await getTaskStatus() });
 		return;
 	}
