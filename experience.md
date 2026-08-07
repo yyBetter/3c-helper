@@ -17,6 +17,13 @@
   4. **前置固定成本**：店铺分配 + 分批认领 + 草稿生成等待 ≈ 13 分钟/批（与件数无关，规模越大占比越低）
   - **关键对比**：采集接口直调后 11 秒/5 件（快 10 倍+）；编辑未复制该模式 → **方向：编辑接口直调**（读接口 shopeeProduct/edit.json → 算 → 保存接口 POST → 验证接口），预期 30-60 秒/件。教训：任何环节"页面交互慢"都应先怀疑"能否接口直调"（采集已验证的模式）
 
+- **编辑接口直调破解（2026-08-07 晚，~1300 倍提速）**：**401ms/件 vs UI 8-9 分钟/件**；配方全量在 `edit-template.md`「⚡ 接口直调编辑」节（读→改→存 zip→回读验四段 + JS），此处只记教训：
+  1. **保存格式 = 整个编辑表单序列化成 zip 上传**（zip 内唯一文件 `shopeeSave.txt`，45 字段 JSON）——不是 JSON 也不是普通表单字段
+  2. **zip 必须 deflate 压缩（method=8）**，store（method=0）服务端拒：`code:-1 保存对象转换异常`
+  3. **FormData 用 `fd.set` 不用 `fd.append`**：调试注入的 FormData hook（__lastZip/__fdLog 抓包用）会破坏 append（`parameter 2 is not of type 'Blob'`）。教训：调试性 hook 用完即清，或提交统一用 set
+  4. **读→改→原样回传**：只改目标字段，其余从 edit.json 原样带回来，避免漏必填字段
+  - **剩余瓶颈是内容决策**（标题公式/品牌/描述/价格计算），不再是页面交互——批量任务改为：批量读 → 批量算 → 批量提交 → 批量回读
+
 - **视觉能力上下文膨胀（2026-08-07 晚，A+D 优化解决）**：inspect_images 旧版把每张图的完整 JSON 分析结果返回给主 agent，叠加浏览器快照等工具结果，单任务上下文线性膨胀导致 token 爆炸（run 31 曾达 1049 万 token）。**优化（已落地）**：扩展内部解析模型输出并做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 放 details；主 agent 不再背负逐张 JSON。实测返回从 ~1000+ tokens 降到 ~60 tokens（7 图批次）。**坑**：minimax-m3 会先输出 `<think>` 思维链/逐图解释再输出 JSON——新版 parseRows 只要有效 JSON 行数 ≥ 图片数就静默丢弃噪音，仅当行数不足才报缺少（避免误报+避免 IP 漏过）。SOP/规则已同步（sourcing-template.md / sourcing_rules.md）。
 
 - **运维体系（2026-08-07 部署）**：已建立四层防御——launchd 守护（进程崩溃自愈）+ preflight.sh（任务前置门禁，零 token）+ maxDuration 40min 熔断 + metrics.jsonl 结构化监控。详见 `ops/README.md`。bridge.js 新增：emitTask 前调 preflight、N>10 强制分批、日 token 超 1 亿拒绝新任务。Telegram 新增「系统」命令查环境状态。

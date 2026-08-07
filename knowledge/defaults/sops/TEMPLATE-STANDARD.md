@@ -34,7 +34,7 @@
 | 环节 | 地图 | 模板 | 说明 |
 |---|---|---|---|
 | 编辑 | edit-page-map ✅ | edit-template ✅ | 12 步 + 变种表 JS + JS 回读 |
-| 认领 | claim-page-map ✅ | ⬜ 待补 | 分批认领 + checkProcess 回读 |
+| 认领 | claim-page-map ✅ | 配方内嵌于 dianxiaomi.md（接口直调首选 + 页面回退） | 分批认领 + checkProcess 回读 |
 | 采集 | acquisition-page-map ✅ | acquisition-template ✅ | 链接批量粘贴 + crawl.json/checkProcess 轮询 + count.json 计数回读 |
 | 找品 | sourcing-page-map ✅ | sourcing-template ✅ | 1688/52HQB 批量提取（链接+标题+主图）+ 眼睛筛选 |
 | 趋势 | trend-page-map ✅ | trend-template ✅ | autocomplete API 扩词 + explore DOM 读取（widgetdata 429 降级）+ TikTok 登录墙探测 |
