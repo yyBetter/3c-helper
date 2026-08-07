@@ -57,6 +57,7 @@
 - ❌ `/api/crawl/collect/create.json`（JSON body）不是认领接口——返回 `crawl url is empty`（那是其他采集链路）
 - ❌ `state:"claimed"` 参数无效（返回的仍是 no 列表）——计数一律读 `stat` 字段
 - ⚠️ 直调后页面 tab 计数不会自动刷新，刷新页面或重新读 index.json 即可
+- ⚠️ **stat 滞后坑（2026-08-08 实测）**：batchCollectMoreShop 返回 code=0 + checkProcess code=0 后立即回读 stat，大批次（22 件）中有 2 件仍留在未认领区（疑似异步滞后）——**重试前必须用 `getByProductId.json` 逐件确认该件确实未认领**，直接重试会生成重复站点草稿（本次 2 件各重复 1 条）；重复草稿用草稿箱「批量操作→批量删除」清理
 
 6. **认领后立即批量探测草稿（2026-08-07 固化）**：认领接口完成 → 不等页面，立即循环 `GET /api/shopeeProduct/edit.json?id=<草稿id>`（草稿 id 从 pageList/DOM 编辑链接取）→ 返回 isVip/无 product 的记入「待触发」→ **统一导航编辑页 UI 触发生成**（每件 10-30s）→ 已就绪件先进入批量读，等待期不空转；全部就绪后进入编辑（避免逐件“探测-等待-再探测”空转）
 
