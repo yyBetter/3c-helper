@@ -49,7 +49,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 ## 待办（详见 TODO.md）
 
 - 🔴 认领编辑剩余 12 件（分批 6+6）
-- 🟡 Windows 代码跨平台化（bot 桥/扩展路径）
+- 🟡 Windows 跨平台 ✅ 代码+脚本已完成，真机验收待执行（scripts/install.ps1 + scripts/register-services.ps1）
 - 🟡 全局测绘（采集/找品模板补全）
 - 🟢 部署包 / 自动进度流 / 3 件补标题
 

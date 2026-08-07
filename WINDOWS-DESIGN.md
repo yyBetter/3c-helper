@@ -2,6 +2,9 @@
 
 > 3C Helper 在 Windows 上的部署方案。Mac 已验证，Windows 待真机验收。
 > 原则：软件层适配 Windows，数据层与业务层完全不变。
+>
+> **代码跨平台化已完成（2026-08-07）**：bot/bridge.js + progress-notify.js 已改为 `os.homedir()` + `path.join()`，无硬编码路径。
+> **安装脚本已完成**：`scripts/install.ps1`（一键）+ `scripts/register-services.ps1`（服务注册）。
 
 ## 1. 组件图（Windows 版）
 
@@ -36,10 +39,11 @@
   - 或 **WinSW**（XML 配置的服务包装器）
   - 或任务计划程序（schtasks，无崩溃重启，不推荐）
 
-### 2.3 bot 桥 + 扩展（代码跨平台化）
+### 2.3 bot 桥 + 扩展（✅ 代码已跨平台化）
 
-- `bot/bridge.js` + `extensions/*.js` 硬编码了 `/Users/shawn/...` 和 `process.env.HOME`
-  → 改造为 `os.homedir()` + `process.cwd()`/配置项（**不依赖系统，Mac 上同样运行**）
+- ✅ `bot/bridge.js`：已改为 `os.homedir()` + `path.join()`，PROJECT 从 `__dirname` 推导，session 目录动态探测+扫描兜底，`execFile` 加 `shell:true` 兼容 Windows `.cmd`
+- ✅ `extensions/progress-notify.js`：三处 `process.env.HOME` 已改为 `os.homedir()` + `path.join()`
+- ✅ `extensions/inspect-images.js`：原生已用 `os.homedir()` + `path.join()`（无需改）
 - bot 桥常驻：NSSM 注册（同 daemon）
 
 ### 2.4 Chrome Canary（工作浏览器）
@@ -80,19 +84,62 @@
 
 ## 4. 实测清单（真机验收）
 
-- [ ] pi-reactor named pipe 连通（daemon 启停/emit/通知）
-- [ ] pi + Git Bash 完整链路（AGENTS.md 加载/扩展/浏览器工具）
-- [ ] NSSM 服务：开机自启/崩溃重启/日志
-- [ ] Canary 调试端口 + 店小秘助手扩展（Windows）
-- [ ] bot 桥长轮询 + 回调（Windows）
-- [ ] 中文路径/UTF-8 全链路
-- [ ] 登录态持久（店小秘/52HQB/1688）
+> 代码跨平台化 + 安装脚本已完成，以下为 Windows 真机需逐项验证的清单。
+
+### 4.1 基础环境
+- [ ] `scripts/install.ps1` 以管理员身份执行无致命错误
+- [ ] Git Bash 在 PATH（`bash --version` 可用）
+- [ ] Node.js 22+ 安装确认（`node --version`）
+- [ ] pi 命令可用（`pi --version`）
+- [ ] pi-reactor 扩展已安装（`pi-reactor status`）
+
+### 4.2 pi-reactor 连通
+- [ ] pi-reactor daemon 启动成功（NSSM 服务或手动 `pi-reactor serve`）
+- [ ] **named pipe 连通**（daemon socket 在 Windows 自动映射 AF_UNIX）
+- [ ] `pi-reactor status` 返回队列信息（非 connection error）
+- [ ] `pi-reactor emit` 能触发任务
+
+### 4.3 pi Agent 链路
+- [ ] AGENTS.md 能被 pi 加载（bash 环境正常）
+- [ ] pi-browser-use 扩展能启动浏览器
+- [ ] browser_* 工具可用（take_snapshot / click / fill）
+- [ ] progress_notify + inspect_images 扩展注册成功
+
+### 4.4 Chrome Canary
+- [ ] Canary 调试端口 9222 可连接（`curl localhost:9222/json/version`）
+- [ ] 店小秘助手扩展安装并可注入按钮
+- [ ] 店小秘/52HQB/1688 登录态持久（重启浏览器后保持）
+
+### 4.5 服务管理
+- [ ] NSSM 服务开机自启（重启后 pi-reactor + bot bridge 自动运行）
+- [ ] bot bridge 长轮询正常（Telegram 发消息有回复）
+- [ ] 服务崩溃后自动重启（kill 进程后观察 NSSM 恢复）
+
+### 4.6 全链路
+- [ ] 中文路径/UTF-8 全链路（报告内容无乱码）
+- [ ] Telegram 发「进度」能读到 session 日志（session 目录探测生效）
+- [ ] 试跑任务（更新趋势 或 采集 5）能完成并推送 Telegram 报告
 
 ## 5. 工作量
 
-| 任务 | 量 |
-|---|---|
-| 代码跨平台化（bot 桥/扩展路径） | ~30 分钟 |
-| install.ps1 | ~2 小时 |
-| 真机验收（含踩坑修复） | 1 天 |
-| 用户文档（Windows 版使用说明） | 随部署包 |
+| 任务 | 量 | 状态 |
+|---|---|---|
+| 代码跨平台化（bot 桥/扩展路径） | ~30 分钟 | ✅ 已完成 |
+| install.ps1 + register-services.ps1 | ~2 小时 | ✅ 已完成 |
+| 真机验收（含踩坑修复） | 1 天 | ⏳ 待执行 |
+| 用户文档（Windows 版使用说明） | 随部署包 | 📝 install.ps1 内含指引 |
+
+## 6. Windows 部署快速指引
+
+```powershell
+# 1. 以管理员身份运行安装脚本
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+
+# 2. 如果安装时未注册服务（非管理员），后续补注册
+powershell -ExecutionPolicy Bypass -File scripts\register-services.ps1
+
+# 3. 启动工作浏览器并登录
+powershell -ExecutionPolicy Bypass -File scripts\start-canary.ps1
+
+# 4. 通过 Telegram 发「进度」测试连通性
+```

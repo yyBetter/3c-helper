@@ -13,6 +13,7 @@
 
 ## 🟡 中优先级（规模与自动化）
 
+- [x] **全局测绘（采集/找品/趋势四件套）** ✅ 已完成（2026-08-07）：采集页（acquisition-page-map + template）、找品（sourcing-page-map + template）、趋势（trend-page-map + template）全部沉淀；TikTok 确认未登录状态
 - [ ] **灵活性验证**：指令驱动全套流程实测——"更新趋势"/"采集 N"/"认领编辑 N"/"全套做 N"四种指令各跑一次确认（bot 桥自然语言→任务模型已实现，待实战验证）
 - [ ] **规模化验证（1000 件/天可行性）**：实测批量采集/批量编辑成本与时长（见对话总结——当前逐件编辑不可行，需探索店小秘批量编辑能力）
 - [ ] **基准测试（提速数据）**：SOP 生效后实测——趋势 3-5 分钟 / 采集 20 件 10-15 分钟 / 编辑批量化目标，拿到真实提速数据
@@ -22,7 +23,7 @@
 
 ## 🟢 低优先级（产品化与增强）
 
-- [ ] **Windows 适配**（阶段 4 部署包一起做）：① 代码跨平台化——bot/bridge.js + progress-notify.js 硬编码 /Users/shawn 路径，改 os.homedir() + 相对路径 ② 服务管理——pi-reactor 只有 systemd/launchd，Windows 需任务计划程序/NSSM ③ 安装脚本 install.ps1 ④ bash 环境要求（Git Bash/MSYS2/WSL）⑤ Unix socket→named pipe 实测 ⑥ Windows 版 Chrome Canary 启动适配
+- [x] **Windows 适配**（代码层 ✅ + 脚本 ✅，真机验收 ⏳）：① 代码跨平台化 ✅ bot/bridge.js + progress-notify.js 改 os.homedir()+path.join()+动态 session 探测 ② 服务管理 ✅ NSSM 方案+register-services.ps1 ③ 安装脚本 ✅ scripts/install.ps1 ④ bash 环境 ✅ install.ps1 自动装 Git for Windows ⑤ Unix socket→named pipe ⏳待真机实测 ⑥ Canary 启动 ✅ start-canary.ps1
 - [x] **图片识别能力（inspect_images 扩展）** ✅ 已完成（2026-08-07）：opencode-go/minimax-m3 视觉通道（~600 token/张），已配给 collector，找品主图视觉筛选规则已入 sourcing_rules
 - [ ] **TikTok 趋势源登录**：需在工作浏览器登录一次 TikTok（登录态持久）
 - [ ] **部署包**：安装脚本（Mac/Windows）+ 初始化向导 + 客户使用说明（阶段 4）

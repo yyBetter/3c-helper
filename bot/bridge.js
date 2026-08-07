@@ -9,14 +9,43 @@
  *
  * 运行：node bot/bridge.js（常驻进程）
  */
-import { readFileSync, writeFileSync, appendFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const exec = promisify(execFile);
-const HOME = process.env.HOME || "/Users/shawn";
-const PROJECT = "/Users/shawn/Project/3c-helper";
-const REACTOR = `${HOME}/.pi/agent/npm/node_modules/.bin/pi-reactor`;
+// Windows 下 execFile 调 .cmd 需 shell:true
+const exec = (cmd, args) =>
+	promisify(execFile)(cmd, args, process.platform === "win32" ? { shell: true } : {});
+const HOME = homedir();
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT = dirname(__dirname); // 本文件在 bot/ 下，上一级即项目根
+const REACTOR = join(HOME, ".pi", "agent", "npm", "node_modules", ".bin", "pi-reactor");
+const PREFLIGHT = join(PROJECT, "ops", "preflight.sh");
+const MAX_BATCH = 10; // 单批次最大件数
+const DAILY_TOKEN_WARN = 50_000_000; // 日 token 告警阈值
+const DAILY_TOKEN_HARD = 100_000_000; // 日 token 硬上限
+
+// ---- 跨平台 session 目录探测 ----
+// pi 把项目路径的分隔符替换为 -（Mac: /Users/xx → --Users-xx--）
+// Windows 下 \ 和 : 的编码不同，先构造候选再扫描兜底
+function getSessionDir() {
+	const sessionsRoot = join(HOME, ".pi", "agent", "sessions");
+	if (!existsSync(sessionsRoot)) return null;
+	const encoded = PROJECT.replace(/[/\\]/g, "-").replace(/:/g, "-");
+	for (const c of [`-${encoded}-`, `--${encoded}--`, `-${encoded}--`, `--${encoded}-`]) {
+		if (existsSync(join(sessionsRoot, c))) return join(sessionsRoot, c);
+	}
+	// 扫描兜底：按项目名匹配，最具体的优先
+	const projectName = PROJECT.split(/[/\\]/).pop();
+	const dirs = readdirSync(sessionsRoot, { withFileTypes: true })
+		.filter((d) => d.isDirectory() && d.name.includes(projectName))
+		.map((d) => d.name)
+		.sort((a, b) => b.length - a.length);
+	return dirs.length ? join(sessionsRoot, dirs[0]) : null;
+}
 
 // ---- 配置读取 ----
 function readJson(p) {
@@ -26,8 +55,8 @@ function readJson(p) {
 		return null;
 	}
 }
-const cred = readJson(`${HOME}/.pi-reactor/credentials.json`);
-const sinks = readJson(`${HOME}/.pi-reactor/sinks.json`);
+const cred = readJson(join(HOME, ".pi-reactor", "credentials.json"));
+const sinks = readJson(join(HOME, ".pi-reactor", "sinks.json"));
 const TOKEN = cred?.telegram?.botToken;
 const CHAT_ID = Object.values(sinks?.sinks ?? {}).find((s) => s?.kind === "telegram")?.chatId;
 if (!TOKEN || !CHAT_ID) {
@@ -61,6 +90,54 @@ async function isBusy() {
 	}
 }
 
+// ---- 前置门禁 ----
+async function preflight() {
+	try {
+		const { stdout, exitCode } = await exec("bash", [PREFLIGHT]);
+		if (exitCode === 0) return { ok: true };
+		return JSON.parse(stdout.trim());
+	} catch (e) {
+		return { ok: false, errors: [`前置检查脚本执行失败: ${String(e.message).slice(0, 100)}`] };
+	}
+}
+
+// ---- 今日 token 消耗 ----
+async function getTodayTokens() {
+	try {
+		const { stdout } = await exec(REACTOR, ["status"]);
+		const m = stdout.match(/(\d+)\s+tokens/);
+		return m ? Number(m[1]) : 0;
+	} catch {
+		return 0;
+	}
+}
+
+// ---- 系统健康检查（用户可查询）----
+async function getSystemHealth() {
+	const pf = await preflight();
+	const tokens = await getTodayTokens();
+	const tokenM = (tokens / 1_000_000).toFixed(1);
+	let chrome = "❓", reactor = "❓", bridge = "✅（自身）";
+	try {
+		const r = await fetch(`http://localhost:9222/json/version`);
+		const j = await r.json();
+		chrome = `✅ ${j.Browser ?? "?"}`;
+	} catch { chrome = "🔴 不可达"; }
+	try {
+		await exec(REACTOR, ["status"]); reactor = "✅ 运行中";
+	} catch { reactor = "🔴 不可达"; }
+	const tokenStatus = tokens > DAILY_TOKEN_HARD ? "🔴 硬上限" : tokens > DAILY_TOKEN_WARN ? "⚠️ 接近上限" : "✅ 正常";
+	return `🏥 系统健康检查
+──────────
+🖥 Chrome: ${chrome}
+⚙️ Reactor: ${reactor}
+🤖 Bridge: ${bridge}
+📊 今日 Token: ${tokenM}M（${tokenStatus}）
+${pf.ok ? "✅ 前置检查通过" : "⚠️ 前置检查未通过：\n" + (pf.errors || []).map((e) => `  • ${e}`).join("\n")}
+──────────
+发指令即可开始任务`;
+}
+
 // ---- 触发任务 ----
 async function emitTask(taskText) {
 	await exec(REACTOR, ["emit", "--agent", "collector", "--task", taskText, "--notify", "telegram"]);
@@ -69,14 +146,15 @@ async function emitTask(taskText) {
 function buildTask(userText) {
 	return (
 		`用户通过 Telegram 发出指令：${userText}\n` +
-		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。`
+		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。\n` +
+		`【强制约束】单批次不超过 ${MAX_BATCH} 件。如果用户要求 N>${MAX_BATCH}，只做第一批 ${MAX_BATCH} 件并在报告中说明剩余数量。`
 	);
 }
 
 // ---- 反馈沉淀 ----
 function appendFeedback(text) {
 	try {
-		const fp = `${PROJECT}/experience.md`;
+		const fp = join(PROJECT, "experience.md");
 		const content = readFileSync(fp, "utf8");
 		const marker = "## 人工干预记录";
 		const line = `- ${new Date().toISOString().slice(0, 10)} 用户反馈：${text}（bot 桥记录）`;
@@ -102,11 +180,12 @@ async function getTaskStatus() {
 		if (!running) {
 			return "✅ 当前无任务在执行。\n发指令即可开始：\n\"采集 20\" \"更新趋势\" \"认领编辑 10\" \"今天完成 100 个认领\"";
 		}
-		const dir = `${HOME}/.pi/agent/sessions/--Users-shawn-Project-3c-helper--`;
+		const dir = getSessionDir();
+		if (!dir) return "🔧 任务执行中（无法定位日志目录）";
 		const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().reverse();
 		const latest = files[0];
 		if (!latest) return "🔧 任务执行中（无法读取日志）";
-		const lines = readFileSync(`${dir}/${latest}`, "utf8").trim().split("\n");
+		const lines = readFileSync(join(dir, latest), "utf8").trim().split("\n");
 		// 提取最近 2 条业务性文本（过滤技术噪音）
 		const texts = [];
 		for (let i = lines.length - 1; i >= 0 && texts.length < 2; i--) {
@@ -128,7 +207,7 @@ async function getTaskStatus() {
 		// 尝试读 current_task.json 的结构化进度（仅 running 状态显示，避免旧数据误导）
 		let progressLine = "";
 		try {
-			const ct = JSON.parse(readFileSync(`${PROJECT}/current_task.json`, "utf8"));
+			const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
 			if (ct?.type && ct?.status === "running") {
 				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
 				progressLine = `📊 ${nameMap[ct.type] ?? ct.type} ${ct.progress ?? 0}/${ct.target ?? "?"}\n`;
@@ -186,11 +265,48 @@ async function handleText(chatId, text) {
 		await api("sendMessage", { chat_id: chatId, text: await getTaskBoard() });
 		return;
 	}
+	if (/^(系统|健康|健康检查|health|system|体检)/i.test(text.trim())) {
+		await api("sendMessage", { chat_id: chatId, text: await getSystemHealth() });
+		return;
+	}
 	if (await isBusy()) {
 		await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，完成后我会推送报告，请稍后再发指令。" });
 		return;
 	}
-	await api("sendMessage", { chat_id: chatId, text: "✅ 指令已收到，任务已启动，完成后推送报告。" });
+
+	// ① 前置门禁：检查环境
+	const pf = await preflight();
+	if (!pf.ok) {
+		const errs = (pf.errors || ["未知错误"]).map((e) => `• ${e}`).join("\n");
+		await api("sendMessage", {
+			chat_id: chatId,
+			text: `🚧 环境检查未通过，任务未启动：\n${errs}\n\n请修复后重试，或发「系统」查看详细状态。`,
+		});
+		return;
+	}
+
+	// ② 日 Token 预算检查
+	const todayTokens = await getTodayTokens();
+	if (todayTokens > DAILY_TOKEN_HARD) {
+		await api("sendMessage", {
+			chat_id: chatId,
+			text: `🔴 今日 Token 已达硬上限（${(todayTokens / 1_000_000).toFixed(0)}M），拒绝新任务。\n明天自动重置，或联系管理员手动重置。`,
+		});
+		return;
+	}
+	let tokenWarning = "";
+	if (todayTokens > DAILY_TOKEN_WARN) {
+		tokenWarning = `\n⚠️ 今日已消耗 ${(todayTokens / 1_000_000).toFixed(0)}M tokens，注意控制。`;
+	}
+
+	// ③ 批量限制提示
+	const numMatch = text.match(/(\d+)/);
+	let batchWarning = "";
+	if (numMatch && Number(numMatch[1]) > MAX_BATCH) {
+		batchWarning = `\n📌 目标 ${numMatch[1]} 件超过单批次上限 ${MAX_BATCH}，本批先做 ${MAX_BATCH} 件，完成后可发「继续」补齐。`;
+	}
+
+	await api("sendMessage", { chat_id: chatId, text: `✅ 环境检查通过，任务已启动。${batchWarning}${tokenWarning}` });
 	try {
 		await emitTask(buildTask(text));
 		console.log(`[${new Date().toISOString()}] 已触发任务: ${text.slice(0, 80)}`);
@@ -218,6 +334,13 @@ async function handleCallback(chatId, callbackId, data) {
 			await api("sendMessage", { chat_id: chatId, text: "🔧 有任务正在执行中，请稍后再试。" });
 			return;
 		}
+		// 前置门禁
+		const pf = await preflight();
+		if (!pf.ok) {
+			const errs = (pf.errors || ["未知错误"]).map((e) => `• ${e}`).join("\n");
+			await api("sendMessage", { chat_id: chatId, text: `🚧 环境检查未通过：\n${errs}\n\n请修复后重试。` });
+			return;
+		}
 		const taskText =
 			data === "continue"
 				? "继续执行上一个任务并补齐至目标数（参照 reports.md 最近报告的实际与目标）"
@@ -232,7 +355,7 @@ async function handleCallback(chatId, callbackId, data) {
 }
 
 // ---- 长轮询（串行循环，避免并发 getUpdates 冲突）----
-const OFFSET_FILE = `${HOME}/.pi-reactor/bot-offset.txt`;
+const OFFSET_FILE = join(HOME, ".pi-reactor", "bot-offset.txt");
 let offset = (() => {
 	try {
 		return Number(readFileSync(OFFSET_FILE, "utf8")) || 0;

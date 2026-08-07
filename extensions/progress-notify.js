@@ -7,10 +7,13 @@
  *   按钮回调由 bot 桥（bot/bridge.js）处理
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
-const STATE_FILE = `${process.env.HOME}/.pi-reactor/progress-state.json`;
-const CRED_FILE = `${process.env.HOME}/.pi-reactor/credentials.json`;
-const SINKS_FILE = `${process.env.HOME}/.pi-reactor/sinks.json`;
+const _home = homedir();
+const STATE_FILE = join(_home, ".pi-reactor", "progress-state.json");
+const CRED_FILE = join(_home, ".pi-reactor", "credentials.json");
+const SINKS_FILE = join(_home, ".pi-reactor", "sinks.json");
 const TTL_MS = 30 * 60 * 1000; // 30 分钟内编辑同一条，之后发新消息
 
 function readJson(path) {
