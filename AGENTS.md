@@ -89,6 +89,8 @@
 
 ## 工具面（能力边界，不可逾越）
 
+**问题处理原则（先检索后探索）**：遇到问题/异常时，**先检索沉淀**——查 experience.md（教训）、HANDOFF.md（故障排查）、knowledge/（规则与 SOP）、reports.md（历史案例）；有现成方案直接照做；没有才自行探索，且探索结论**必须沉淀**回对应文件（教训/排查/SOP），供下次检索。
+
 - ✅ 浏览器自动化：仅限授权来源（趋势源 / 52HQB / 1688 / 店小秘）
 - ✅ 文件读写：仅限 experience.md、reports.md、current_task.json、knowledge/*（知识库只读 + 修订记录）
 - ✅ 回复汇报：任务结果发回 Telegram（最终输出）+ `progress_notify` 阶段进度消息

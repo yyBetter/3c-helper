@@ -58,3 +58,13 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - 对话与 reactor 任务是两个独立会话——任务结果不会自动出现在对话里，需要主动查
 - 用户 Telegram 可随时发指令/查进度（bot 桥白名单）
 - 凭证绝不写入对话/文档
+
+## 故障排查（2026-08-07 实战）
+
+- **任务启动崩溃 MODULE_NOT_FOUND**：pi 更新/包管理清除了依赖链接。**修复：重启 daemon 带 NODE_PATH**（不要手动 ln -s 符号链接——pi 包管理会清掉）：
+  ```
+  NODE_PATH=/Users/shawn/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules \
+  nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &
+  ```
+- **pi 命令 broken**：`bin/pi` 是符号链接指向 pi-coding-agent，包没了就断。修复：`npm install -g @earendil-works/pi-coding-agent`（会装到 pi-node 环境）
+- **opencode 网关 503**（Endpoint unavailable）：临时故障，等待重试即可（曾 6:18-6:24 故障）
