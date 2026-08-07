@@ -134,6 +134,11 @@ async function preflight() {
 		if (exitCode === 0) return { ok: true };
 		return JSON.parse(stdout.trim());
 	} catch (e) {
+		// execFile 在非零退出码时抛异常；真正的错误 JSON 在 e.stdout
+		try {
+			const parsed = JSON.parse(String(e.stdout ?? "").trim());
+			if (parsed?.errors) return parsed;
+		} catch {}
 		return { ok: false, errors: [`前置检查脚本执行失败: ${String(e.message).slice(0, 100)}`] };
 	}
 }
