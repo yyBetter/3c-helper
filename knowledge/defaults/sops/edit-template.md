@@ -50,6 +50,22 @@ FormData.prototype.append = function(k, v, filename) {
 
 > ⚠️ **绝不用其他商品的保存 JSON 改 id 直调**——会整包覆盖目标商品（2026-08-07 污染事故：商品1 被参考商品数据覆盖，需删草稿重新认领）。基底必须来自目标商品自己。
 
+**直构基底方案（B 路径，2026-08-07 晚批量 20 件实测 5 件全通）**——UI 保存卡死/页面 spinner 不消失时，无需抓包：
+
+```
+① 读  GET edit.json?id=<URL编辑id>（product 全字段，含 variations[].sourcePrice 成本）
+② 构  按 45 字段模板直接构造保存 JSON（字段全集见下方结构示例）
+③ 改  name/itemSku/discountId/attributes/brandInfo/variationsStr（价格/库存/重量）等
+④ 存  POST add.json（zip deflate + op=1，同 UI 基底路径）
+⑤ 验  GET edit.json?id=<URL编辑id> 回读
+```
+
+- ⚠️ **id 用 URL 的编辑 id**（草稿 pageList id 与编辑页有效 id ±1 漂移，edit.json 响应 product.id 也可能漂移 ±1——请求 515 返回 516，保存 JSON 必须用 URL id）
+- **变种 id 用 edit.json 原值**（实测直构可保存成功；与 UI 基底路径的 id±1 现象不同，两路径均可用，直构更快）
+- 字段全集：op/id/opType/shopId/categoryId/site/certificationInfo/sourceUrl/fullCid/itemSku/descriptionType/descriptionInfoStr/name/hasVariation/categoryIds/mainImage/endTime/oldImgUrl/sizeChart/videoThumbnail/extraImages/videoUrl/option1/option1Value/option2/option2Value/variationImageUrls/price/salePrice/gtinCode/stock/discountId/purchaseLimit/wholesales/minPurchaseLimit/condition/daysToShip/weight/packageLength/packageWidth/packageHeight/variationsStr/logistics/attributes/brandInfo/opType
+- variationsStr 每项：id/price/salePrice/sourceCurrency/sourcePrice/sourcePriceUsd/sourceDiscountPrice/sourceDiscountPriceUsd/stock/weight/variationSku/packageLength/packageWidth/packageHeight/gtinCode/option1/option2/variationName/activityStatus/daysToShip（**salePrice 就是促销价字段**，2026-08-07 实测确认）
+- 前提：edit.json 详情已生成（isVip 时先开编辑页 UI 触发生成）
+
 ### ③ 存接口（已实证，关键）
 
 - `POST /api/shopeeProduct/add.json`，**Content-Type: multipart/form-data**（不是 JSON！）

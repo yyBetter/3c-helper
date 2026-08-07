@@ -140,3 +140,15 @@
   - **眼睛筛选实战拦截 3 类**：花朵卡通角色（疑似 Blythe 类 IP）、HERO 商标标、爱马仕橙傍名牌（标题无 IP 词但图面有品牌词）——**标题粗筛拦不住图面品牌/IP，眼睛筛选必须保留**；52HQB 机器预筛（isCopyright + IP 词）先拦截 7 条再进眼睛，效率更高。
   - **店小秘 list.json 接口参数失效**：GET query 与 POST form 均返回空列表（地图记录参数不可用），计数回读可靠路径 = count.json（GET state/collectStatus 参数有效）+ 页面 DOM `tr.vxe-body--row` 读列（col_9 标题 / col_16 前来源链接 a[href*="52hqb.com"]）。
   - **时间基线**：10 件双渠道全流程 ~6 分钟（1688 段 ~1min + 52HQB 段 ~3min + 回读 1.5min），其中 52HQB 每件详情页导航+采集约 22s 是最大单项耗时。
+
+- **2026-08-07 晚 认领编辑 20 批量实测（新增，重要）**：
+  - **保存请求走 XHR 不走 fetch**：前端 axios（XHR）提交 add.json——hook `window.fetch` 抓不到 FormData；必须 hook `XMLHttpRequest.prototype.open`（记 url）+ `send`（body instanceof FormData → 取 file Blob）。之前模板里的 FormData.append hook 方案同理脆弱（fd.set 污染坑）。
+  - **新认领草稿 edit.json 返回 isVip 残缺是常态**（异步详情生成未就绪）：打开编辑页 UI（DOM 编辑链接 id）加载即触发生成，多数秒级就绪，个别（matex7）30s+ 或 UI 数据可用但 edit.json 仍 isVip——此时**直接抓 UI 保存基底**（基底含全部数据含 sourcePrice 成本，不依赖 edit.json）。
+  - **草稿 pageList id ≠ DOM 编辑链接 id**（±1 漂移、无规律、每件不同）：pageList.json 返回的 id 与编辑页有效 id 存在 ±1 偏差（草稿重建导致）；权威 = 草稿箱列表每行「编辑」链接的 id（懒加载需滚动 DOM 收集），或按 sourceUrl 匹配。
+  - **直构基底方案（新，UI 卡死/慢时的 B 路径，实测 5 件全通）**：读 edit.json（product 全字段）→ 按 45 字段模板直接构造保存 JSON（id=**URL 的编辑 id**，不是 edit.json 返回的 product.id）→ 变种 id 用 **edit.json 原值**（实测可保存成功，无需 UI 抓包）→ zip deflate → POST add.json。**注意**：edit.json 响应 product.id 可能与请求 id 漂移 ±1（请求 515 返回 516），保存 JSON 的 id 必须用 URL id。
+  - **UI 保存校验拦截清单**（新草稿常见）：价格不能为空 / 库存不能为空 / 请填写重量 / 变种促销价不能为空（选活动后促销价框启用）→ 在变种表补默认值（价格占位 1.00 后续 JSON 覆盖 / 580 / 0.2 / 16×8×5）再保存；或直接直构基底在 JSON 层补全。
+  - **保存按钮 2 份**（header y≈-948 视口外 + footer y≈12000），点 y>0 的那份；页面 spinner 卡死时保存点击无响应（无 toast 无请求）——刷新页面后首次点击成功，或改走直构方案。
+  - **标题 60 字上限服务端计数偏大**：`A 電鍍磁吸鏡頭膜...` 人工算 57 服务端 len=61；含繁体/英文混合时按「每字符 1」仍可能超——**生成后直接回读 len 校验，超限压缩钩子（4-6 字）重存**。
+  - **活动弹窗「选择」按钮不是 button/a 而是 span.link**：JS 点击行内叶子元素（children.length===0 && textContent==='选择'）。
+  - **折扣活动选择可 UI 做、直构做**：直构基底直接设 discountId（潮壳3=482616059375847 / 彩家3=930452572520448），无需弹窗。
+  - **成功率**：20/20 全通（UI 基底 15 件 + 直构 5 件），平均 90ms-2.8s/件保存，逐件回读全对。
