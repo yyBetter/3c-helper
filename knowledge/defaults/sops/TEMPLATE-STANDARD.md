@@ -8,8 +8,8 @@
 
 | 组件 | 文件命名 | 内容 | 状态 |
 |---|---|---|---|
-| 页面地图 | `sops/<环节>-page-map.md` | 控件选择器/结构/交互方式/踩坑 | 编辑✅ 认领✅ 采集⬜ 找品⬜ |
-| 动作模板 | `sops/<环节>-template.md` | 固定步骤表（步号/动作/定位/操作/填什么） | 编辑✅ 认领⬜ 采集⬜ 找品⬜ |
+| 页面地图 | `sops/<环节>-page-map.md` | 控件选择器/结构/交互方式/踩坑 | 编辑✅ 认领✅ 采集✅ 找品✅ 趋势✅ |
+| 动作模板 | `sops/<环节>-template.md` | 固定步骤表（步号/动作/定位/操作/填什么） | 编辑✅ 认领⬜ 采集✅ 找品✅ 趋势✅ |
 | JS 批量模板 | 内嵌于 template | 批量操作 JS（一次处理多行/多件） | 编辑✅（变种表） |
 | 回读验证 | 内嵌于 template | JS 一次读全字段对比预期，只报差异 | 编辑✅ |
 
@@ -35,7 +35,7 @@
 |---|---|---|---|
 | 编辑 | edit-page-map ✅ | edit-template ✅ | 12 步 + 变种表 JS + JS 回读 |
 | 认领 | claim-page-map ✅ | ⬜ 待补 | 分批认领 + checkProcess 回读 |
-| 采集 | ⬜ 待测绘 | ⬜ 待补 | 链接批量粘贴 + 异步等待 + 计数回读 |
-| 找品 | ⬜ 待测绘 | ⬜ 待补 | 1688/52HQB 列表提取 + 眼睛筛选 |
-| 趋势 | ⬜ 待测绘 | ⬜ 待补 | 谷歌降级 API + TikTok 登录 |
-| 清理 | ⬜ 待补 | ⬜ 待补 | 失败 tab 全选批量删除（经验已有） |
+| 采集 | acquisition-page-map ✅ | acquisition-template ✅ | 链接批量粘贴 + crawl.json/checkProcess 轮询 + count.json 计数回读 |
+| 找品 | sourcing-page-map ✅ | sourcing-template ✅ | 1688/52HQB 批量提取（链接+标题+主图）+ 眼睛筛选 |
+| 趋势 | trend-page-map ✅ | trend-template ✅ | autocomplete API 扩词 + explore DOM 读取（widgetdata 429 降级）+ TikTok 登录墙探测 |
+| 清理 | ⬜ 待补 | ⬜ 待补 | 失败 tab 全选批量删除（dianxiaomi.md 已有步骤，待沉淀为地图） |

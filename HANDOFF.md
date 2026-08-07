@@ -14,7 +14,10 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | pi-reactor daemon | ✅ 运行中（可重启） | `pi-reactor status`；启动：`nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &`（注意 daemon.pid 是 JSON 格式） |
 | Telegram bot 桥 | ✅ 运行中 | `ps aux \| grep bridge`；日志 /tmp/bot-bridge.log；启动：`node bot/bridge.js` |
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent` |
-| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，扩展：pi-browser-use + progress-notify + inspect-images |
+| **运维体系（ops/）** | ✅ 已部署 | `bash ops/install.sh`；详情见 `ops/README.md` |
+| healthcheck | 每分钟 cron | launchd: `com.earendil.3c-helper.healthcheck` |
+| daily-summary | 每天 22:00 | launchd: `com.earendil.3c-helper.daily-summary` |
+| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 40min**，扩展：pi-browser-use + progress-notify + inspect-images |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
 
 ## 关键配置/凭证位置
@@ -68,3 +71,12 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
   ```
 - **pi 命令 broken**：`bin/pi` 是符号链接指向 pi-coding-agent，包没了就断。修复：`npm install -g @earendil-works/pi-coding-agent`（会装到 pi-node 环境）
 - **opencode 网关 503**（Endpoint unavailable）：临时故障，等待重试即可（曾 6:18-6:24 故障）
+
+## 运维体系（2026-08-07 部署）
+
+- **四层防御**：基础设施自愈（launchd）+ 前置门禁（preflight.sh）+ 执行熔断（maxDuration 40min + 日 token 硬上限）+ 结构化监控（metrics.jsonl + 每日摘要）
+- **安装**：`bash ops/install.sh`（一键安装所有 launchd 守护 + 定时任务）
+- **Telegram 新增命令**：`系统`（环境健康检查）、`进度`（任务详情）、`任务`（看板）
+- **关键阈值**（ops/config.sh 可调）：MAX_BATCH=10, MAX_DURATION_S=2400, DAILY_TOKEN_HARD=1亿
+- **maxDuration 已从 2h 降为 40m**——防止单任务消耗 2 亿 token 失控
+- **bridge 前置门禁**：emitTask 前调 preflight.sh，环境不通过不发任务（零 token 浪费）
