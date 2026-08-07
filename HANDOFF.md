@@ -16,7 +16,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent` |
 | **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
 | preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
-| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 40min**，扩展：pi-browser-use + progress-notify + inspect-images |
+| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel 配置 medium（实测生效 high，待验证），扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
 
@@ -35,11 +35,11 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 关键规则速查
 
-- 编辑：12 步模板（sops/edit-template.md）+ 页面地图（edit-page-map.md）；标题必带 A 前缀；成本从采集箱货源价格(CNY)；折扣按店铺（潮壳3/彩家3）；变种 SKU 不加 AI
+- 编辑：批量四段模板（sops/edit-template.md：批量读→一次决策→标准脚本提交→回读）+ 页面地图（edit-page-map.md）；标题必带 A 前缀；成本从采集箱货源价格(CNY)；折扣按店铺（潮壳3/彩家3）；变种 SKU 不加 AI；**已实测批量 60 件一次决策+保存（2026-08-08）**
 - 找品：标题粗筛 + 眼睛筛选（inspect_images，minimax-m3；**返回已精简：通过/拦截/缺少，无逐张 JSON**）；IP 一律不碰；手机整机排除词
 - 店铺分配：规则表优先（store_profiles.md）→ 眼睛兜底 → 人工
 - 批量优先、页面地图优先、回读必做、不截图
-- 单任务 ≤10 件（**20 件一次跑会超 2h maxDuration 失败**，2026-08-07 教训）
+- 单批规模：bridge 触发任务 ≤10 件/批（硬限）；**reactor 直发不受限（已验证 60 件/批一次完成 ~81min，含风控异常成本）**，2026-08-07/08 实测
 - 并发：单任务串行（reactor 队列保证）
 
 ## 常用操作
@@ -51,10 +51,10 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 待办（详见 TODO.md）
 
-- 🔴 认领编辑收尾（约 7 件：剩余 4 件编辑 + 2 件补标题 + 1 件重采，以店小秘实时池为准）
+- ✅ 认领编辑收尾（剩余件）已由 60 件全链路任务消化（2026-08-08）
 - 🟡 Windows 跨平台 ✅ 代码+脚本已完成，真机验收待执行（scripts/install.ps1 + scripts/register-services.ps1）
-- 🟡 全局测绘（采集/找品模板补全）
-- 🟢 部署包 / 自动进度流 / 3 件补标题
+- 🟡 规模化验证：60 件/批已验证（1.35min/件含风控异常）；1000 件/天仍需分批+cron+日预算决策
+- 🟢 部署包 / thinking 级别验证（medium→high 偏差）
 
 ## 注意
 
@@ -75,8 +75,10 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 ## 运维体系（2026-08-07 校正，以现实为准）
 
 - **现状**：运维脚本已编写（install.sh / preflight.sh / watchdog.sh），但 **launchd 守护未实际安装**（`launchctl list` 无 com.earendil.3c-helper.*，~/Library/LaunchAgents 无对应 plist）、`metrics.jsonl` 未启用、`ops/README.md` 与 `ops/config.sh` 不存在（早期文档引用有误，已修正）。
-- **已生效的防线**：① bridge 前置门禁（emitTask 前调 preflight.sh，环境不通过不发任务）；② 执行熔断：reactor maxDuration=2400s（40min）+ bridge 日 token 上限（WARN 50M / HARD 1亿，仅拦截**新任务发起**，运行中任务由 maxDuration 兜底）；③ 忙时拒绝 + 闲聊过滤。
+- **已生效的防线**：① bridge 前置门禁（emitTask 前调 preflight.sh，环境不通过不发任务）；② 执行熔断：reactor maxDuration=7200s（2h）+ bridge 日 token 上限（WARN 50M / HARD 1亿，仅拦截**新任务发起**，运行中任务由 maxDuration 兜底）；③ 忙时拒绝 + 闲聊过滤。
+- **thinkingLevel 配置为 medium，但实测运行值 high（2026-08-08 确认）**——疑似 opencode-go 级别映射/钳制；未验证 medium/low 的真实收益，待用户决定是否继续调
+- **1688 搜索端点风控**：并行 >3 标签会触发滑块+锁定（持续 10min+ 不恢复）；应对：限 2-3 标签/次、触发后转 52HQB 补足（见 sops/1688.md）
 - **Telegram 新增命令**：`系统`（环境健康检查）、`进度`（任务详情）、`任务`（看板）
-- **关键阈值**（硬编码于 bot/bridge.js）：MAX_BATCH=10, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（2400s）
-- **maxDuration 已从 2h 降为 40m**——防止单任务消耗 2 亿 token 失控（run 22 曾 2.12 亿 token 超时）
+- **关键阈值**（硬编码于 bot/bridge.js）：MAX_BATCH=10, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（7200s）
+- **maxDuration 已从 40min 调至 2h（2026-08-07 晚）**——支撑 reactor 直发 60 件/批；日 token 熔断仅拦新任务（运行中由 maxDuration 兜底，run 22 曾 2.12 亿 token 超时为前车之鉴）
 - **启用完整运维体系**（可选）：`bash ops/install.sh`（需用户/主会话确认后执行）
