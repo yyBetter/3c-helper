@@ -16,7 +16,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent` |
 | **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
 | preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
-| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel 配置 medium（实测生效 high，待验证），扩展：pi-browser-use + progress-notify + inspect-images |
+| collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel=medium（用户确认保持；实测运行值 high，opencode-go 级别映射所致，接受现状不再调），扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
 
@@ -54,7 +54,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - ✅ 认领编辑收尾（剩余件）已由 60 件全链路任务消化（2026-08-08）
 - 🟡 Windows 跨平台 ✅ 代码+脚本已完成，真机验收待执行（scripts/install.ps1 + scripts/register-services.ps1）
 - 🟡 规模化验证：60 件/批已验证（1.35min/件含风控异常）；1000 件/天仍需分批+cron+日预算决策
-- 🟢 部署包 / thinking 级别验证（medium→high 偏差）
+- 🟢 部署包 / 规模化 cron（60 件/批已验证，1000 件/天 = 分批+cron+日预算决策）
 
 ## 注意
 
@@ -76,7 +76,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 - **现状**：运维脚本已编写（install.sh / preflight.sh / watchdog.sh），但 **launchd 守护未实际安装**（`launchctl list` 无 com.earendil.3c-helper.*，~/Library/LaunchAgents 无对应 plist）、`metrics.jsonl` 未启用、`ops/README.md` 与 `ops/config.sh` 不存在（早期文档引用有误，已修正）。
 - **已生效的防线**：① bridge 前置门禁（emitTask 前调 preflight.sh，环境不通过不发任务）；② 执行熔断：reactor maxDuration=7200s（2h）+ bridge 日 token 上限（WARN 50M / HARD 1亿，仅拦截**新任务发起**，运行中任务由 maxDuration 兜底）；③ 忙时拒绝 + 闲聊过滤。
-- **thinkingLevel 配置为 medium，但实测运行值 high（2026-08-08 确认）**——疑似 opencode-go 级别映射/钳制；未验证 medium/low 的真实收益，待用户决定是否继续调
+- **thinkingLevel 配置为 medium（用户确认保持，2026-08-08）**：实测运行值 high（opencode-go 级别映射），接受现状不再调；若未来想再省决策时间可改 low 小验证
 - **1688 搜索端点风控**：并行 >3 标签会触发滑块+锁定（持续 10min+ 不恢复）；应对：限 2-3 标签/次、触发后转 52HQB 补足（见 sops/1688.md）
 - **Telegram 新增命令**：`系统`（环境健康检查）、`进度`（任务详情）、`任务`（看板）
 - **关键阈值**（硬编码于 bot/bridge.js）：MAX_BATCH=10, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（7200s）
