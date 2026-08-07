@@ -18,6 +18,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | healthcheck | 每分钟 cron | launchd: `com.earendil.3c-helper.healthcheck` |
 | daily-summary | 每天 22:00 | launchd: `com.earendil.3c-helper.daily-summary` |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 40min**，扩展：pi-browser-use + progress-notify + inspect-images |
+| inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
 
 ## 关键配置/凭证位置
@@ -36,7 +37,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 ## 关键规则速查
 
 - 编辑：12 步模板（sops/edit-template.md）+ 页面地图（edit-page-map.md）；标题必带 A 前缀；成本从采集箱货源价格(CNY)；折扣按店铺（潮壳3/彩家3）；变种 SKU 不加 AI
-- 找品：标题粗筛 + 眼睛筛选（inspect_images，minimax-m3）；IP 一律不碰；手机整机排除词
+- 找品：标题粗筛 + 眼睛筛选（inspect_images，minimax-m3；**返回已精简：通过/拦截/缺少，无逐张 JSON**）；IP 一律不碰；手机整机排除词
 - 店铺分配：规则表优先（store_profiles.md）→ 眼睛兜底 → 人工
 - 批量优先、页面地图优先、回读必做、不截图
 - 单任务 ≤10 件（**20 件一次跑会超 2h maxDuration 失败**，2026-08-07 教训）

@@ -37,6 +37,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT = dirname(__dirname);
 const REACTOR = join(HOME, ".pi", "agent", "npm", "node_modules", ".bin", "pi-reactor");
 const PREFLIGHT = join(PROJECT, "ops", "preflight.sh");
+const CHAT_LOG = join(PROJECT, "ops", "telegram-chat.log"); // 对话日志（复盘用）
+
+// ---- 对话日志：记录 Telegram 消息（用户指令 + 机器人回复），可复盘 ----
+function logChat(direction, text) {
+	try {
+		appendFileSync(CHAT_LOG, `${new Date().toISOString()} [${direction}] ${String(text).slice(0, 300).replace(/\n/g, " ")}\n`);
+	} catch {}
+}
 const MAX_BATCH = 10;
 const DAILY_TOKEN_WARN = 50_000_000;
 const DAILY_TOKEN_HARD = 100_000_000;
@@ -113,6 +121,7 @@ async function react(chatId, messageId, emoji) {
  * 发 HTML 消息（parse_mode 固定 HTML）
  */
 async function sendHtml(chatId, text, extra = {}) {
+	logChat("🤖", text);
 	return api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 }
 
@@ -321,6 +330,7 @@ async function handleText(chatId, text, messageId) {
 		console.log(`忽略未授权消息 from ${chatId}`);
 		return;
 	}
+	logChat("🧑", text);
 
 	// ── 查询类指令 ──
 	if (/^(进度|进展|状态|在干嘛|干嘛呢|progress|status)/i.test(text.trim())) {
