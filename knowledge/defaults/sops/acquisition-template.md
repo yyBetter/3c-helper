@@ -16,7 +16,7 @@
 | 0 | 基线计数 | 采集箱 tabs / count.json | JS 读 `count.json` 或 tab 文本 | `baseline.all` / `baseline.no` 记入任务上下文 |
 | 1 | 填链接 | 链接 textbox | setVal（textarea 原生 setter + input 事件）或 browser_fill | **每行一个**，只放通过标题粗筛 + 眼睛筛选的链接（1688 用 sourcing-template 标准化的 `detail.1688.com/offer/<id>.html`；52HQB 不支持链接采集，走详情页按钮） |
 | 2 | 提交 | 开始采集按钮 | 文本过滤定位 → 点击 | — |
-| 3 | 异步等待 | — | **不阻塞**：先做其他渠道/直接轮询；轮询 `POST /api/checkProcess.json {uuid}`（uuid 从 `POST /api/crawl/crawl.json {urls,repeatCheck:1,oneKeyPubliush:""}` 响应 data 拿） | 间隔 3-5s，最多 ~120s；code=0 完成 |
+| 3 | 异步等待 | — | **不阻塞**：先做其他渠道/直接轮询；轮询 `POST /api/checkProcess.json {uuid}`（uuid 从 `POST /api/crawl/crawl.json {urls,repeatCheck:1,oneKeyPubliush:""}` 响应 data 拿） | 间隔 3-5s，最多 ~120s；code=0 完成。**多渠道时最后统一回读，禁止逐渠道等完再走**（run #39 实测：1688 提交后直接转 52HQB，回读一次性核对增量） |
 | 4 | 计数回读 | count.json / tabs | JS 调 count.json 或切 tab 读文本 | 对比增量：`no` 增 ≈ 成功数；`FAILED_TAB` 增 = 失败数 |
 | 5 | 报告 | — | 回读结果进报告（成功 X / 失败 Y / 去重跳过 Z） | 差异归因（去重/unsupported/超时） |
 

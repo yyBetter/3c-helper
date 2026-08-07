@@ -36,6 +36,167 @@
 - 每批 20 件；超过 20 件拆批
 - isVip 残缺草稿（edit.json 无 product）→ 先按下方「草稿定位」节 UI 触发生成，再进批量读
 
+### 📜 批量提交标准脚本（run #39 实测归档，2026-08-07）
+
+> 来源：`/tmp/edit_batch.js`（run #39 批量 20 件实测：16 件一次成功 + 3 件 attributes=null 兜底重试成功）。
+> 用法：① LLM 批量决策输出 → 填 `DECISIONS`（id/title/price/promo/brand/disc/cat）② 店铺文案从 `knowledge/defaults/descriptions/<店铺名>.md` 读入 `DESC_*` 常量 ③ 页面执行本脚本 → `await window.__batchSave(window.__DECISIONS)`。
+
+```js
+// ===== 店小秘批量编辑：直构 45 字段 → zip deflate → POST add.json（run #39 实测全通）=====
+// DECISIONS：LLM 批量决策输出（每件一行；id=草稿编辑 id）
+const DECISIONS = [
+  { id: '<草稿编辑id>', title: 'A 鉤子 Apple 蘋果 iPhone 17 Pro Max 17 Pro 手機殼', price: '279', promo: '229', brand: 'Apple', disc: '<潮壳3或彩家3 discountId>', cat: null }
+  // ...其余件
+];
+// 店铺文案（从 knowledge/defaults/descriptions/<店铺名>.md 读取填入）
+const DESC_CAIJIA = '<彩家文案>';   // 注：descriptions/ 内是纯文本，需经 textToHtml 转 HTML
+const DESC_CHAOKE = '<潮殼文案>';
+
+function textToHtml(t) {
+  const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
+  return lines.map(line => '<p>' + line.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1">$1</a>') + '</p>').join('');
+}
+
+async function makeShopeeZip(saveJson) {
+  function crc32(buf) {
+    let t = crc32.t;
+    if (!t) { t = crc32.t = new Int32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
+    let crc = -1;
+    for (let i = 0; i < buf.length; i++) crc = t[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ -1) >>> 0;
+  }
+  const name = 'shopeeSave.txt';
+  const nameBytes = new TextEncoder().encode(name);
+  const data = new TextEncoder().encode(JSON.stringify(saveJson));
+  const compressed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  const crc = crc32(data), dt = 0, dd = 0x21;
+  const lfh = new Uint8Array(30 + nameBytes.length);
+  const dv = new DataView(lfh.buffer);
+  dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0, true);
+  dv.setUint16(8, 8, true); dv.setUint16(10, dt, true); dv.setUint16(12, dd, true);
+  dv.setUint32(14, crc, true); dv.setUint32(18, compressed.length, true); dv.setUint32(22, data.length, true);
+  dv.setUint16(26, nameBytes.length, true); dv.setUint16(28, 0, true);
+  lfh.set(nameBytes, 30);
+  const cdh = new Uint8Array(46 + nameBytes.length);
+  const cd = new DataView(cdh.buffer);
+  cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
+  cd.setUint16(8, 8, true); cd.setUint16(10, dt, true); cd.setUint16(12, dd, true);
+  cd.setUint32(16, crc, true); cd.setUint32(20, compressed.length, true); cd.setUint32(24, data.length, true);
+  cd.setUint16(28, nameBytes.length, true); cd.setUint16(30, 0, true); cd.setUint16(32, 0, true);
+  cd.setUint16(34, 0, true); cd.setUint16(36, 0, true); cd.setUint32(38, 0, true); cd.setUint32(42, 0, true);
+  cdh.set(nameBytes, 46);
+  const eocd = new Uint8Array(22);
+  const ed = new DataView(eocd.buffer);
+  ed.setUint32(0, 0x06054b50, true); ed.setUint16(4, 0, true); ed.setUint16(6, 0, true);
+  ed.setUint16(8, 1, true); ed.setUint16(10, 1, true);
+  ed.setUint32(12, cdh.length, true); ed.setUint32(16, lfh.length + compressed.length, true); ed.setUint16(20, 0, true);
+  const total = new Uint8Array(lfh.length + compressed.length + cdh.length + eocd.length);
+  total.set(lfh, 0); total.set(compressed, lfh.length); total.set(cdh, lfh.length + compressed.length); total.set(eocd, lfh.length + compressed.length + cdh.length);
+  return total;
+}
+
+async function saveProduct(saveJson) {
+  const zipBytes = await makeShopeeZip(saveJson);
+  const fd = new FormData();
+  fd.set('file', new Blob([zipBytes], { type: 'application/zip' }), 'shopeeSave.txt');
+  fd.set('op', '1');
+  const r = await fetch('/api/shopeeProduct/add.json', { method: 'POST', body: fd });
+  return r.json();
+}
+
+// 直构保存 JSON（基于 edit.json 全量 + 决策覆盖）
+function buildSaveJson(p, dec, shopId) {
+  const vs = (p.variations || []).map(v => ({
+    id: String(v.id),           // ⚠️ 变种 id 用 edit.json 原值（实测直构可保存成功）
+    price: dec.price + '.00',
+    salePrice: dec.promo + '.00',
+    sourceCurrency: v.sourceCurrency || 'CNY',
+    sourcePrice: v.sourcePrice ?? 0,
+    sourcePriceUsd: v.sourcePriceUsd ?? 0,
+    sourceDiscountPrice: v.sourceDiscountPrice ?? v.sourcePrice ?? 0,
+    sourceDiscountPriceUsd: v.sourceDiscountPriceUsd ?? v.sourcePriceUsd ?? 0,
+    stock: String(v.stock ?? 580),
+    weight: String(v.weight ?? 0.2),
+    variationSku: v.variationSku || '',
+    packageLength: String(v.packageLength ?? 16),
+    packageWidth: String(v.packageWidth ?? 8),
+    packageHeight: String(v.packageHeight ?? 5),
+    gtinCode: v.gtinCode || '',
+    option1: v.option1 || '',
+    option2: v.option2 || '',
+    variationName: v.variationName || '',
+    activityStatus: v.activityStatus || 0,
+    daysToShip: String(v.daysToShip ?? 7)
+  }));
+  // attributes：⚠️ attributes="null" 字符串兜底（run #39 新坑）+ 适用手机品牌 100488 修正
+  let attrs = [];
+  try { attrs = JSON.parse(p.attributes || '[]'); } catch (e) {}
+  let hasBrand = false;
+  attrs = attrs.map(a => {
+    if (String(a.attribute_id) === '100488') {
+      hasBrand = true;
+      return { ...a, attribute_value_list: [{ value_id: 0, original_value_name: dec.brand, display_value_name: null, value_unit: '', parent_attribute_list: null, parent_brand_list: null }] };
+    }
+    return a;
+  });
+  if (!hasBrand) {
+    attrs.push({ mandatory: true, attribute_id: 100488, original_attribute_name: 'Applicable Mobile Brand', is_mandatory: true, input_validation_type: null, format_type: null, date_format_type: null, input_type: null, attribute_unit: null, attribute_type: null, attribute_value_list: [{ value_id: 0, original_value_name: dec.brand, display_value_name: null, value_unit: '', parent_attribute_list: null, parent_brand_list: null }], mandatory_region: null, max_input_value_number: null });
+  }
+  // 描述：防重追加（含店铺特征词则跳过）
+  const descText = shopId === '3523298' ? DESC_CAIJIA : DESC_CHAOKE;
+  const descAppend = textToHtml(descText);
+  const baseDesc = p.descriptionInfoStr || '';
+  const finalDesc = /新品不斷|下標須知|免運/.test(baseDesc) ? baseDesc : baseDesc + descAppend;
+  return {
+    op: 1, id: dec.id, opType: 'save', shopId: String(p.shopId),
+    categoryId: dec.cat || String(p.categoryId), site: p.site || 'TW',
+    certificationInfo: p.certificationInfo || '', sourceUrl: p.sourceUrl || '', fullCid: p.fullCid || '',
+    itemSku: 'AI', descriptionType: p.descriptionType || 'extended', descriptionInfoStr: finalDesc,
+    name: dec.title, hasVariation: String(p.hasVariation ?? 1), categoryIds: p.categoryIds || '',
+    mainImage: p.mainImage || '', endTime: p.endTime || '', oldImgUrl: p.oldImgUrl || '', sizeChart: p.sizeChart || '',
+    videoThumbnail: p.videoThumbnail || '', extraImages: p.extraImages || '', videoUrl: p.videoUrl || '',
+    option1: p.option1 || '', option1Value: p.option1Value || '', option2: p.option2 || '', option2Value: p.option2Value || '',
+    variationImageUrls: p.variationImageUrls || '',
+    price: '', salePrice: '0.00', gtinCode: '', stock: '',
+    discountId: dec.disc, purchaseLimit: p.purchaseLimit ?? 0, wholesales: p.wholesales || '', minPurchaseLimit: p.minPurchaseLimit ?? 1,
+    condition: p.condition || 'NEW', daysToShip: String(p.daysToShip ?? 7),
+    weight: '0.2', packageLength: '16', packageWidth: '8', packageHeight: '5',
+    variationsStr: JSON.stringify(vs), logistics: p.logistics || '',
+    attributes: JSON.stringify(attrs), brandInfo: p.brandInfo || ''
+  };
+}
+
+// 批量入口（onlyId 可单件重试）
+async function batchSave(decisions, onlyId) {
+  const targets = onlyId ? decisions.filter(d => d.id === onlyId) : decisions;
+  const results = [];
+  for (const dec of targets) {
+    try {
+      const r = await fetch('/api/shopeeProduct/edit.json?id=' + dec.id, { credentials: 'include' }).then(r => r.json());
+      const p = r.data?.product;
+      if (!p) { results.push({ id: dec.id, err: 'no-product' }); continue; }
+      const saveJson = buildSaveJson(p, dec, String(p.shopId));
+      const res = await saveProduct(saveJson);
+      results.push({ id: dec.id, code: res.code, msg: (res.msg || '').slice(0, 60) });
+    } catch (e) { results.push({ id: dec.id, err: String(e).slice(0, 80) }); }
+    await new Promise(r2 => setTimeout(r2, 800));  // 限速 800ms/件
+  }
+  return results;
+}
+
+window.__batchSave = batchSave;
+window.__DECISIONS = DECISIONS;
+'ready ' + DECISIONS.length;
+```
+
+**脚本要点**（对应注释）：
+- 变种 id 用 edit.json 原值；`attributes="null"` 字符串已兜底（try/catch + `|| '[]'`）；适用品牌 100488 无则 push
+- `disc`：潮壳3=482616059375847 / 彩家3=930452572520448（LLM 按店铺填）
+- `cat`：null=保持原类目；需修正填 `100490`（手機保護周邊）
+- 调用：`await window.__batchSave(window.__DECISIONS)` 返回 `[{id, code, msg}]`；失败件用 `onlyId` 单件重试
+- 执行前若页面已有旧版 `window.__batchSave`（上次任务残留），先 `delete window.__batchSave` 再执行
+
 ### 草稿定位（前置步骤，2026-08-07 实测固化）
 
 > run #35 曾在此花 13min 探索；规律已固化，按步骤执行约 3-6min（20 件）。
@@ -44,6 +205,16 @@
 2. **⚠️ id 漂移**：pageList 返回 id 与编辑页有效 id **±1 漂移无规律**（每件不同）——**权威 id = 草稿箱页面滚动 DOM 收集每行「编辑」链接**（`a[href*="/web/shopeeSite/edit?id="]`），按标题/sourceUrl/创建时间与认领清单对账
 3. **isVip 残缺探测**：`GET edit.json?id=<DOM id>` 返回 `{code:0, data:{product:{...}}}` 即有效；只返回 isVip/无 product = 异步生成未就绪 → **导航编辑页 UI 等加载（d-page-loading 消失）触发详情生成** → 重试探测（限速 ≥1.5s，防 2005）
 4. 探测通过后才进入编辑（单件或批量四段）
+
+### 📋 标准任务描述参考（发认领编辑任务时直接套用）
+
+```
+【认领编辑 N】从店小秘未认领池处理 N 件：
+1. 按 dianxiaomi.md「认领接口直调 + 批量店铺匹配」认领（规则表批量分类，待定件 LLM 一次判断）
+2. 按 edit-template.md「批量四段」编辑：草稿定位（固化步骤）→ 批量读（精简字段）→ LLM 一次决策 N 件 → 批量提交（标准脚本 window.__batchSave）→ 批量回读
+3. 每阶段 progress_notify；最终报告 mode=report（固定结构 + 逐节点耗时）
+4. 单件异常记录继续，不中断；写后验证必做
+```
 
 ### ① 读接口（已实证）
 
