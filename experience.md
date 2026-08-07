@@ -1,0 +1,115 @@
+# 经验记忆（语义记忆）
+
+> 本文件是 Agent 的长期语义记忆。规则：**每次执行开始读，执行结束更新**。
+> 只记录"未来可消费"的提炼信息；原始日志一律不写这里（在 pi run 历史与会话日志中）。
+> **遗忘机制**：每次执行时验证经验是否仍然有效，失效的标注或删除，不堆积过期信息。
+
+## 用户偏好（想要 / 不想要）
+
+- （待积累。示例：想要——价格带 100-300 TWD；不想要——仿牌、高价、易碎品）
+
+## 教训（踩过的坑）
+
+- **视觉能力上下文膨胀（2026-08-07 晚，A+D 优化解决）**：inspect_images 旧版把每张图的完整 JSON 分析结果返回给主 agent，叠加浏览器快照等工具结果，单任务上下文线性膨胀导致 token 爆炸（run 31 曾达 1049 万 token）。**优化（已落地）**：扩展内部解析模型输出并做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 放 details；主 agent 不再背负逐张 JSON。实测返回从 ~1000+ tokens 降到 ~60 tokens（7 图批次）。**坑**：minimax-m3 会先输出 `<think>` 思维链/逐图解释再输出 JSON——新版 parseRows 只要有效 JSON 行数 ≥ 图片数就静默丢弃噪音，仅当行数不足才报缺少（避免误报+避免 IP 漏过）。SOP/规则已同步（sourcing-template.md / sourcing_rules.md）。
+
+- **运维体系（2026-08-07 部署）**：已建立四层防御——launchd 守护（进程崩溃自愈）+ preflight.sh（任务前置门禁，零 token）+ maxDuration 40min 熔断 + metrics.jsonl 结构化监控。详见 `ops/README.md`。bridge.js 新增：emitTask 前调 preflight、N>10 强制分批、日 token 超 1 亿拒绝新任务。Telegram 新增「系统」命令查环境状态。
+- **环境故障 MODULE_NOT_FOUND（2026-08-07，重要）**：任务启动崩溃 "pi exited during startup (code=1)" + MODULE_NOT_FOUND——根因是 pi 更新/包管理清除了手动符号链接（~/.pi/agent/npm/node_modules/@earendil-works）且 pi-coding-agent 主包移除中断。**修复：`npm install -g @earendil-works/pi-coding-agent` 重装 + daemon 启动带 `NODE_PATH=/Users/shawn/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules`。教训：绝不手动 ln -s 符号链接 pi 的依赖（官方包管理会清），用 NODE_PATH。** 排查路径：daemon 日志 agent_startup_failed → stderr MODULE_NOT_FOUND → 检查 bin/pi 链接与 @earendil-works → 重装 + NODE_PATH。
+- **opencode 网关 503（Endpoint unavailable）**：临时故障（2026-08-07 曾持续约 6 分钟），任务失败自动重试即可，不是项目问题。
+
+- 谷歌趋势 TW explore 页面被 429 拦截，但 autocomplete API 仍可访问（需 strip `)]}',
+` 前缀）。
+- TikTok 创意中心 Trends / Hashtag Insights / Top Ads 均为登录后 JS 渲染，未登录只能拿到空壳，需登录后使用浏览器自动化才能获取趋势数据。
+- 2026-08-06 首次采集验证：当前会话未能直接调用 `browser_*` 工具，使用 Playwright 脚本探测；52HQB 搜索需登录，1688 触发滑块验证，未拿到候选链接。下次需先确认登录态与验证码处理方案再继续采集。
+- **采集失败项会残留在店小秘采集箱**：采集任务中断/失败后，店小秘里会留下一批"采集失败"记录（2026-08-07 验证：最多 7 条采集失败记录，6 条 52HQB unsupported crawl url + 1 条 1688 重复链接跳过），需要清理；后续任务遇到失败项先清理再继续采。
+- **采集失败项可批量清理（2026-08-07 验证）**：采集箱 → 切「采集失败」tab → 勾选全选 → 「批量操作」→「批量删除」→ 确认，一次清空 7 条全部生效（全部 670→663，采集失败 7→0），回读页面计数确认。**1688 重复链接也会进入"采集失败"列表（状态"跳过采集/已存在相同链接"），属去重拦截不是真失败，删除不影响库中已有商品。**
+- **2026-08-07 首次真实浏览器验证（重要）**：
+  - **鲸途ERP 插件「采到店小秘」按钮点击无反馈**：1688 搜索页/首页商品列表上的「采到店小秘」按钮为 Span 文本（非 button），click 无反应；扩展面板「采集本页」按钮坐标极低（y≈3200），难以通过 a11y 树交互。**建议：优先用店小秘「链接采集」替代插件采集。**
+  - **52HQB 链接不兼容店小秘「链接采集」**：`52hqb.com/good/xxx` 格式 URL 提交后全部返回失败（6/6 失败）。52HQB 商品需要其自有「上货」流程或通过爬虫提取详情后另行导入。**建议：52HQB 采集走手动上货路径或寻找兼容的 ERP 导入方案。**
+  - **1688 链接采集有效性**：`detail.1688.com/offer/xxx.html` 格式 URL 可通过店小秘「链接采集」成功入库（第一批 6/7 成功），且店小秘自动解析详情（标题、SKU、价格、图片），链路可行。
+- **2026-08-07 52HQB 按钮采集实测（新增）**：
+  - 52HQB 详情页底部有「采集到店小秘 / 开始采集」按钮（由店小秘助手扩展注入，html 有 `dxm-ready` 标记）。
+  - 点击报「扩展上下文已失效」→ 在 chrome://extensions 重启「店小秘助手」扩展（关闭再开启）→ 刷新页面后可点击，显示「采集中...」但**长时间挂起不完成**（多次尝试、每次等待 5+ 分钟无入库）。扩展 Service Worker 显示「无效」，console 报 `Content script readiness timeout in instantTradeButton / secureIframe module`。
+  - 教训：**按钮采集强依赖店小秘助手扩展正常运行**；扩展异常时该通道不可用，需人工处理扩展（重装/更新/检查 Chrome 扩展服务），Agent 无法自行修复。重启扩展可消除「扩展上下文已失效」报错，但无法解决扩展本身的 content script 超时。
+  - 未认领区历史 25+ 条五二华强北商品（08-06 入库）证明扩展正常时按钮采集链路通；本次采集 0 件为扩展异常所致，非流程问题。
+  - 确认：店小秘「链接采集」对 52HQB URL 再次验证 6/6 失败（`unsupported crawl url`），不要重试此路线。
+- **2026-08-07 52HQB 按钮采集回测（✅ 通道已恢复，10/10 成功）**：扩展修复后二次验证，详情页 `dxm-ready` 标记正常，点「开始采集」→ 约 2-3 秒按钮变「采集成功」→ 店小秘采集箱未认领区新增 10 条（10:25-10:27 创建，来源链接一一对应）。**判定：扩展异常是 08-07 上午的临时故障，现已恢复；52HQB 按钮采集链路恢复可用**（仍需每次采集后回读店小秘确认）。
+  - 补充：52HQB 页面初次打开可能显示「未登录」（token cookie 在但页面渲染滞后），刷新页面即恢复登录态（账号见本地记录），无需重新登录。
+- **2026-08-07 首次认领编辑实测（重要，链路已通）**：
+  - **认领流程（两步一次到位）**：未认领列表点「认领」→ 弹窗选店铺 → 确定 → 商品进已认领采集箱**并生成 Shopee 站点草稿**。⚠️ 不要在「已认领」列表再点认领（本次误操作重复生成 1 条相同草稿，已用 shopeeSite/draft 批量删除清理）。
+  - **认领弹窗记忆店铺**：弹窗默认勾选上次选择的店铺，跨商品认领需手动切换（本次第 1 件 A店 后，第 2/3 件需取消 A店 改勾 B店）。
+  - **币种实测结论（规则 8.1 待更新）**：编辑页变种「促销价」栏已有值 = **TWD 售价**（≈USD×32，如 14.11 TWD ≈ 0.44 USD），几十量级≠人民币！成本以采集箱列表「货源价格(CNY)」列为准（如 2.95 CNY）。按 14.11 当人民币会虚高 37%。
+  - **库存/重量缺失行**：部分变种行（AirPods 壳 3/10 行）库存/重量为空，保存校验报「库存不能为空/请填写重量」，需补 580/0.2 再保存（规则 §9「认领默认值已非空」不成立，需补默认值）。
+  - **折扣活动按店铺命名**：A店 = A1-6（选A3）；B店 = B1-6（选B3）。规则 §7 的「A3」只适用于A店。
+  - **商品种类/适用手机品牌仅手机殼分类有**：手機保護周邊分类才有 Goods Type 与适用手机品牌属性；耳机壳（其他）和挂绳（手機掛繩與吊飾）分类无此字段，无需填。
+  - **品牌选择**：手机壳/耳机壳选 Apple 蘋果（下拉搜索「Apple」）；无品牌商品（如手机挂绳）选「自有/其他品牌」。
+  - **批量填价格可行**：vxe 变种表用原生 value setter + input/change/blur 事件可批量填价格/促销价（72/10/33 行均成功，成对 219/169 等无同值）；保存后回读值带两位小数（219.00）。
+  - **标题 60 字 vs 全系型号冲突（待规则补充）**：1688 手机壳普遍覆盖 iPhone 7~17 共 36 型号，公式标题必超 60 字，按规则 2.2 转人工复核（本次 1 件）；建议后续规则支持型号组区间写法或采选时优先少型号商品。
+  - **描述源码追加链路验证通过**：源码按钮（.cke_button__source）→ textarea.cke_source 末尾追加 `<p>` 段落 + `<a>` 链接 → 切回，保存后回读 iframe 内容确认文案存在且仅一次。
+  - 编辑页 URL：`/web/shopeeSite/edit?id=<site_draft_id>`（草稿箱列表每行「编辑」链接）；草稿箱列表入口 `/web/shopeeSite/draft`。
+
+- **2026-08-07 误采手机整机清理（新增，重要）**：
+  - **1688 搜索「手机壳」会混入大量山寨手机整机**：标题蹭关键词（如「Smartphone Galaxy A17 5G 全网通」「16Promax 千元全网通」「官方正品适用iPhone苹果16promax**手机壳**智能手机全新5G安卓全网通」——标题带手机壳但实为手机本体），价格 39-197 USD 远高于壳类。**粗筛必须看属性描述**：含 网络制式/运行内存/机身内存/电池容量/操作系统/手机版本/手机类型/直板/处理器核心 = 手机整机，标题含 智能手机/全网通/5G/骁龙/1TB/LTE/海外仓 仅是辅助信号（52HQB 手机壳描述里的「是否支持5G信号」是壳属性，不冲突）。
+  - **未认领区批量删除手机整机（与采集失败 tab 同链路，验证有效）**：JS 按标题匹配定位行 checkbox 勾选（10 行，页面提示「已选 10 条」校验）→ 顶部「批量操作」→「批量删除」→ 弹窗「确 定」→ 计数 -10（全部 689→679，未认领 136→126），搜索「智能手机」「全网通」0 结果回读确认。
+  - **踩坑：JS 点击分页按钮会误跳 403**（点击元素命中错误导致导航到 /web/403「没有该功能访问权限」，重新导航数据采集页即可恢复，非真权限问题）；**页面搜索框清空后需刷新页面重置筛选**（fill 空值不触发重置，tab 计数停在 0）。
+
+## 来源状态
+
+| 来源 | 状态 | 备注 |
+|---|---|---|
+| 谷歌趋势（TW） | 部分可用 | explore 页面/每日趋势 API 返回 429；autocomplete API 可访问，能获取关联主题与热门产品线（2026-08-06 22:52 已验证） |
+| TikTok 创意中心 | 需要登录 | Trends / Hashtag Insights / Top Ads 均需登录后才能拿到数据，建议后续用浏览器自动化登录后采集 |
+| 52HQB | 已登录可用，**采集通道已恢复** | 2026-08-07 二次验证：工作浏览器已持久登录（账号见本地记录，页面显示未登录时刷新即可）；「采集到店小秘」按钮采集 10/10 成功入库（扩展修复后恢复）。店小秘链接采集仍不兼容 52HQB URL（6/6 失败），勿走此路线 |
+| 1688 | 已登录可用 | 2026-08-07 验证：工作浏览器已持久登录（账号见本地记录），可正常搜索浏览；鲸途ERP 插件存在但交互困难，店小秘链接采集对 1688 有效 |
+| 拼多多 | 已砍（首版） | 链路验证后再评估 |
+
+## 历史方向（最近采过什么，避免重复）
+
+- 2026-08-06 22:52 趋势方向：iPhone 16e / iPhone 15 Pro Max / Google Pixel 9a / Samsung S24 等品牌手机壳；Miffy / Chiikawa / Sanrio / Disney 卡通联名 AirPods Pro/Max 耳机壳与手机挂件；Puffy / Nike Aura 蓬松/运动耳机壳；Apple Watch 10 / Galaxy Watch 8 多尺寸表壳；iPad mini 6 真皮 / iPad Pro 凯夫拉 / Folio 键盘保护套；斜挎手机背带 / Topologie 挂绳适配器 / 带收纳小包挂绳。
+- 2026-08-06 趋势方向：iPhone 16e/17 MagSafe 手机壳、三星 Z Fold 7 / Flip 7 / S25 折叠旗舰壳、Miffy/Chiikawa/Sanrio 卡通联名耳机壳与挂件、Puffy 蓬蓬耳机壳、斜挎手机挂绳/背带、Apple Watch 10 / Galaxy Watch 8 / iPad Pro 11 M4 保护壳。
+- 2026-08-07 采集方向（本次已验证）：iPhone 16e/17 透明防摔壳、马卡龙磁吸壳、TPU 硅胶壳、纯色液态硅胶壳、二合一磨砂壳、超薄冰雾磁吸壳（全部来自 1688，避开 KT猫/Sanrio 等 IP 商品）。52HQB 捡品方向已调查（轻零感磁吸支架/康宁磨砂/马卡龙色磁吸/超薄散热等 Apple 苹果壳）但采集链路未通。
+- 2026-08-07 晚 52HQB 采集回测（本次入库 10 件，均未认领）：iPhone 17/17 Pro Max 磁吸 CD纹/旋转支架/液态硅胶/蜂窝散热/幻影磁吸/渐变玻璃壳等（关键词「iPhone 17 手机壳」，价格带 3-18 CNY）。
+
+- **2026-08-07 SKU 修正批量实测（新增，重要）**：
+  - **变种 SKU 批量清空方法**：变种表是 `table.myj-table`（非 vxe），行内 SKU 输入框 class `w-full! g-form-component`，每行有 2 个 input 节点（可见 + 隐藏副本）。批量清空 = 表格内 `input` 且 `value === 'AI'` 过滤（精准命中 SKU 列，不碰价格/库存/重量），原生 value setter + input/change/blur 事件，32-96 行一次成功。
+  - **Parent SKU 定位**：placeholder 含「Parent SKU」（`示例：华为P60红色手机壳…`），与变种表隔离，批量操作按 `!closest('table.myj-table')` 区分。
+  - **保存按钮点击踩坑（重要）**：页面长时间挂起后保存按钮点击无任何响应（a11y click/坐标 click/JS click/Enter 全试无效，无 toast 无网络请求）——**刷新页面后首次点击即成功**。后续 4 件每件都是新导航页面，均一次成功。教训：保存点击无响应时先刷新页面，不要反复尝试。
+  - **保存成功提示是模态弹窗**：「您的产品编辑成功！创建新产品继续编辑」（ant-modal），非 toast；关弹窗用 `.ant-modal-close`。检测保存结果 = 轮询 `.el-dialog, .ant-modal, [class*=dialog]` 出现。
+  - **回读验证方法**：刷新/重开编辑页 → 统计全页 `value==='AI'` 输入数量 = 1（仅 Parent SKU）且变种表内 = 0，即修正生效。
+  - 验证：SKU 留空可正常保存（Shopee 变种 SKU 非必填），保存后回读空值保持。
+
+## 人工干预记录
+
+- （待积累。示例：用户在某日手动登录了店小秘；用户放弃了某目标）
+
+## 2026-08-07 基准测试：双渠道快速采集实测（10 目标 → 15 实际）
+
+- **1688 批量链接采集是主通道最省时路径**：搜索 URL 直开 → JS 提取（`a[href*="detail.1688.com/offer/"]`，Set 去重，一次 15 个）→ 店小秘链接采集框一次粘贴 10 行 → 开始采集。10/10 全部入库，约 25s/批，无失败。采集异步，提交后立即转场 52HQB，最后统一回读。
+- **52HQB 商品 ID 提取**：列表页为 Nuxt，`window.__NUXT__.pinia.goodList` 有全部商品数据，正则 `"id":(\d{6,})` 提取即可；**不要**直接 fetch 列表 API（缺 token 头返回空）。
+- **52HQB 采集瓶颈是详情页导航**：每件约 12s（导航 6s + 按钮点击 + 成功校验 4s）。优化方向：多开标签页并行点击，或验证扩展是否支持列表页批量采集。
+- **52HQB 按钮点击技巧**：JS `scrollIntoView` + `getBoundingClientRect` 取中心坐标，`browser_click_at` 点击（a11y uid 点击扩展按钮会失败），点击后校验页面出现「采集成功」文本即成功（实测 5/5）。
+- **回读核对**：店小秘采集箱「全部」tab 总数增量 = 两渠道入库数（674→689，+15 与提交完全吻合），「采集失败」tab = 0。数字对得上即可，无需逐条翻列表。
+- **去重**：本次 10 个 1688 链接（其中含此前已采过的同款词）无拦截、无失败；52HQB 选 ID 时先对照采集箱已存在 ID 避开，避免无效重复。
+
+- **2026-08-07 认领编辑 5 件批量实测（新增，重要）**：
+  - **标题 60 字上限 vs 52HQB 全系型号**：52HQB 手机壳普遍 16-18 个型号变种（如 17 Pro Max~13），公式标题必超 60 字；实测处理路径：压缩钩子至 4-6 字（如「磁吸散熱」「360支架」「撞色防摔磨砂」）→ 型号组保新舍旧截断（保留 3-5 个最新型号），标题控制在 50-60 字，无需转人工复核。省略型号在报告说明即可。
+  - **分类被误判为「手机手柄(手機支架)」**：标题含"支架"的磁吸支架壳（13299975/13297745）采集后分类落在 手机手柄(手機支架)，编辑时需改回 手機保護周邊（产品分类下拉直接选「手机外壳、外壳和外壳(手機保護周邊)」）；**改分类后页面刷新出现「商品种类(Goods Type)」字段且默认 Others**，无需再手动选种类。
+  - **商品种类/适用手机品牌字段位置（custom-select 结构）**：商品种类 rc_select_4/8（custom-select，opacity:0 隐藏 ant-select，点外层 custom-select 容器生效）；适用手机品牌是「请选择或自定义输入」输入框——**点开下拉后在输入框输入品牌名过滤（如输入 Apple 出现唯一选项），再点选项**；直接改 input value 不生效，且不要把字打到显示框（会把默认 Realme 变成 RealmeApple，需清空重输）。
+  - **品牌默认占位不可信**：认领后适用手机品牌默认 Realme 或 Samsung（随机占位），iPhone 壳必须改为 Apple。
+  - **iPhone 18 变种行无法删除**：变种表行内无删除按钮（icon_send 图标非删除），规则 §2.1「变种同步排除」无现成 UI 路径；标题排除 18 型号后保存成功（Shopee 未拦截 18 型号变种）。待用户确认删除方式或放宽规则。
+  - **认领弹窗店铺记忆不稳定**：有时记忆上次店铺（第 1/4/5 件自动记住），有时重置（第 2/3 件需重新勾选）；每次认领必须在弹窗内核对「已选(n)」与勾选状态。
+  - **批量填价格仍然稳定**：96 行变种一次 JS 批量填 SKU/价格/促销价成功，保存回读 329.00/289.00 等值正确；折扣活动（A3/B3）选后促销价框启用，成对值不回退。
+
+- **2026-08-07 全局测绘沉淀（新增，重要）**：
+  - **店小秘采集页结构**：Vue3+antd+vxe-table；链接 textbox=`textarea[placeholder*="产品详情页"]`；「开始采集」= `button.ant-btn-primary` 中**文本精确过滤**（页面多个 primary 按钮，禁止按 class）；采集箱计数 tab=`.old-data-state-tabs .ant-tabs-tab` 文本 `全部(n)/未认领(n)/已认领(n)/采集失败(n)/采集中(n)`；表格行=`tr.vxe-body--row`，列 colid 固定（col_9 标题 .no-new-line4[title]、col_11 货源价格 USD+`.gray-c`CNY、col_16 操作）。**接口**：count.json（GET，state/collectStatus 参数映射已确认）回读计数；crawl.json（POST form {urls,repeatCheck:1,oneKeyPubliush:""}）提交返回 uuid；checkProcess.json（POST form {uuid}）轮询进度（code=0 完成，-10/-11 1688 授权问题）。提交后输入框自动清空、tab 计数刷新。
+  - **1688 结果页现在是移动版渲染**：卡片=`a.search-offer-wrapper.search-offer-item`，href 是 `detail.m.1688.com/page/index.html?offerId=`；**提交店小秘前必须标准化为 `https://detail.1688.com/offer/<offerId>.html`**（店小秘示例格式）；标题=`.offer-title-row .title-text`（卡片 textContent 含价格杂讯，勿用）；主图=`img.main-img`；翻页=`.fui-page-item` 点击（SPA）。
+  - **52HQB 列表数据**：`window.__NUXT__.pinia.goodList` = {goodsList[60], page, total, hasMore}；每项 **imageUrl（原图，眼睛筛选用）、isCopyright（IP 风险预筛！）、isHot、isCollect**；DOM 卡片=`.goods-list-item`（top 图+按钮/center 标题+价/bottom 档口+日期），主图=`.goods-list-item-pic img`；分页=antd `.ant-pagination-item`。
+  - **谷歌趋势 API（重要，2026-08-07 实测）**：① autocomplete：`GET /trends/api/autocomplete/<kw>?hl=en-US&tz=-480` **免 token 稳定可用**（返回 `)]}'\n{"default":{"topics":[{mid,title,type}]}}` 前 5 建议）；② explore：`POST /trends/api/explore?hl=en-US&tz=-480&req=<urlencoded>` **req 必须在 URL query（放 body 500）+ body 必须是 `window.xsrfToken` 字符串**（Content-Type json），返回 widgets 含 token，稳定 200；③ widgetdata（multiline/relatedsearches）：**不稳定，新 explore 签发 token 调 widgetdata 常 429**（页面加载时签发的 token 可用）——**主路径：直构 `explore?geo=TW&q=<kw>` 让页面自己加载，JS 读 DOM**（时间线值+related queries Breakout/+N% 标记），widgetdata 不硬试。响应统一 strip 前缀 `s.replace(/^\)\]\}',?\s*/, '')`。
+  - **TikTok 创意中心登录墙确认（2026-08-07）**：`/creativecenter/trends` 未登录时重定向到 `/pc/en` 首页，Trend Discovery 区全部显示 "Data error, please click to reload"（数据 API 需登录态），右上角 Log in 按钮。处理：探测到未登录 → 按趋势异常策略跳过该源记录，不硬闯。
+
+- **2026-08-07 优化链路验证 A：双渠道采集实测（新增，重要）**：
+  - **1688 全优化链路 100%**：GBK URL 直构 → 结果页 JS 提取（`a.search-offer-wrapper.search-offer-item`，一次 9 卡 9 唯一，主图 `img.main-img` 可直接喂眼睛）→ 标题粗筛（9/9 过）→ 眼睛 9 张 0 拦截 → 店小秘 `/api/crawl/crawl.json` 直提交 → checkProcess 轮询 **11 秒完成 5/5 成功**。总段耗 ~1 分钟（搜索+提取+筛选+提交）。
+  - **⚠️ 52HQB 按钮显示「查看已采集数据」≠ 本次入库（本次最大坑）**：5 件按钮全部显示成功（2 件「采集成功」+ 3 件「查看已采集数据」），但店小秘计数仅 +3。2 件未入库（13301709/13300760）扩展端标记已采集，店小秘端无新增/无失败记录（FAILED_TAB=0）/已认领区搜无——**按钮成功文案不可信，一律以店小秘 count.json 增量为准**；「查看已采集数据」出现时视为去重/历史已采，换商品再采。
+  - **52HQB 详情页 NUXT 无 isCollect**（列表页 goodList 才有）；扩展已采集状态无法从详情页 NUXT 预判，只能在按钮文案区分。
+  - **眼睛筛选实战拦截 3 类**：花朵卡通角色（疑似 Blythe 类 IP）、HERO 商标标、爱马仕橙傍名牌（标题无 IP 词但图面有品牌词）——**标题粗筛拦不住图面品牌/IP，眼睛筛选必须保留**；52HQB 机器预筛（isCopyright + IP 词）先拦截 7 条再进眼睛，效率更高。
+  - **店小秘 list.json 接口参数失效**：GET query 与 POST form 均返回空列表（地图记录参数不可用），计数回读可靠路径 = count.json（GET state/collectStatus 参数有效）+ 页面 DOM `tr.vxe-body--row` 读列（col_9 标题 / col_16 前来源链接 a[href*="52hqb.com"]）。
+  - **时间基线**：10 件双渠道全流程 ~6 分钟（1688 段 ~1min + 52HQB 段 ~3min + 回读 1.5min），其中 52HQB 每件详情页导航+采集约 22s 是最大单项耗时。
