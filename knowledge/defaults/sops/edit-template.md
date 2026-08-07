@@ -129,9 +129,9 @@ function buildSaveJson(p, dec, shopId) {
     activityStatus: v.activityStatus || 0,
     daysToShip: String(v.daysToShip ?? 7)
   }));
-  // attributes：⚠️ attributes="null" 字符串兜底（run #39 新坑）+ 适用手机品牌 100488 修正
+  // attributes：⚠️ attributes="null" 字符串兜底（run #39 新坑，run #44 确认必须 `|| []`：JSON.parse('null') 不抛异常返回 null，map 崩溃）+ 适用手机品牌 100488 修正
   let attrs = [];
-  try { attrs = JSON.parse(p.attributes || '[]'); } catch (e) {}
+  try { attrs = JSON.parse(p.attributes || '[]') || []; } catch (e) { attrs = []; }
   let hasBrand = false;
   attrs = attrs.map(a => {
     if (String(a.attribute_id) === '100488') {
