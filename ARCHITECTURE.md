@@ -135,10 +135,11 @@ Pi Agent（现成 harness 内核）
 **一期：发送端（已落地）**
 - 状态 emoji 规范：🔧 进行中 / ✅ 完成 / ⚠️ 异常 / 🚧 需人工 / 📊 报告
 - 报告卡片模板：固定结构（标题 → 数据 → 来源 → 原因 → 链接）
-- 进度消息：progress_notify v2，30 分钟内同一条消息滚动更新（editMessageText），不刷屏
-- 报告末尾操作提示行（bot 桥时代变为按钮）
+- 进度消息：progress_notify v4，30 分钟内同一条消息滚动更新（editMessageText），不刷屏
+- **报告/进度均无按钮（v4 已移除 inline_keyboard，用户反馈按钮无意义）；HTML 富文本渲染（bot/format.js 共享）**
 
-**二期：bot 桥（接收回调，交互蓝图）**
+**二期：bot 桥（接收回调）**
+> 现状（2026-08-07）：报告按钮已移除，下方按钮矩阵与回调仅为早期蓝图；bridge 中 `feedback:good/bad`、`logged_in` 回调处理保留但**无按钮发出（死代码，不触发）**。若未来恢复按钮交互，以本蓝图为准。
 
 按钮矩阵（Inline Keyboard，按消息类型）：
 

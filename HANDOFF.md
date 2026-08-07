@@ -1,7 +1,7 @@
 # 交接文档（HANDOFF）
 
 > 新对话交接用：读本文件 + AGENTS.md（自动加载）+ TODO.md + ARCHITECTURE.md，即可完整接手 3C Helper 项目。
-> 最后更新：2026-08-07（晚）——当前主线：编辑接口直调提速
+> 最后更新：2026-08-07（晚）——当前主线：编辑接口直调提速；一致性审计校正（ops 部署现状以现实为准）
 
 ## 项目一句话
 
@@ -14,9 +14,8 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | pi-reactor daemon | ✅ 运行中（可重启） | `pi-reactor status`；启动：`nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &`（注意 daemon.pid 是 JSON 格式） |
 | Telegram bot 桥 | ✅ 运行中 | `ps aux \| grep bridge`；日志 /tmp/bot-bridge.log；启动：`node bot/bridge.js` |
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent` |
-| **运维体系（ops/）** | ✅ 已部署 | `bash ops/install.sh`；详情见 `ops/README.md` |
-| healthcheck | 每分钟 cron | launchd: `com.earendil.3c-helper.healthcheck` |
-| daily-summary | 每天 22:00 | launchd: `com.earendil.3c-helper.daily-summary` |
+| **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
+| preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 40min**，扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
@@ -52,7 +51,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 待办（详见 TODO.md）
 
-- 🔴 认领编辑剩余 12 件（分批 6+6）
+- 🔴 认领编辑收尾（约 7 件：剩余 4 件编辑 + 2 件补标题 + 1 件重采，以店小秘实时池为准）
 - 🟡 Windows 跨平台 ✅ 代码+脚本已完成，真机验收待执行（scripts/install.ps1 + scripts/register-services.ps1）
 - 🟡 全局测绘（采集/找品模板补全）
 - 🟢 部署包 / 自动进度流 / 3 件补标题
@@ -73,11 +72,11 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - **pi 命令 broken**：`bin/pi` 是符号链接指向 pi-coding-agent，包没了就断。修复：`npm install -g @earendil-works/pi-coding-agent`（会装到 pi-node 环境）
 - **opencode 网关 503**（Endpoint unavailable）：临时故障，等待重试即可（曾 6:18-6:24 故障）
 
-## 运维体系（2026-08-07 部署）
+## 运维体系（2026-08-07 校正，以现实为准）
 
-- **四层防御**：基础设施自愈（launchd）+ 前置门禁（preflight.sh）+ 执行熔断（maxDuration 40min + 日 token 硬上限）+ 结构化监控（metrics.jsonl + 每日摘要）
-- **安装**：`bash ops/install.sh`（一键安装所有 launchd 守护 + 定时任务）
+- **现状**：运维脚本已编写（install.sh / preflight.sh / watchdog.sh），但 **launchd 守护未实际安装**（`launchctl list` 无 com.earendil.3c-helper.*，~/Library/LaunchAgents 无对应 plist）、`metrics.jsonl` 未启用、`ops/README.md` 与 `ops/config.sh` 不存在（早期文档引用有误，已修正）。
+- **已生效的防线**：① bridge 前置门禁（emitTask 前调 preflight.sh，环境不通过不发任务）；② 执行熔断：reactor maxDuration=2400s（40min）+ bridge 日 token 上限（WARN 50M / HARD 1亿，仅拦截**新任务发起**，运行中任务由 maxDuration 兜底）；③ 忙时拒绝 + 闲聊过滤。
 - **Telegram 新增命令**：`系统`（环境健康检查）、`进度`（任务详情）、`任务`（看板）
-- **关键阈值**（ops/config.sh 可调）：MAX_BATCH=10, MAX_DURATION_S=2400, DAILY_TOKEN_HARD=1亿
-- **maxDuration 已从 2h 降为 40m**——防止单任务消耗 2 亿 token 失控
-- **bridge 前置门禁**：emitTask 前调 preflight.sh，环境不通过不发任务（零 token 浪费）
+- **关键阈值**（硬编码于 bot/bridge.js）：MAX_BATCH=10, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（2400s）
+- **maxDuration 已从 2h 降为 40m**——防止单任务消耗 2 亿 token 失控（run 22 曾 2.12 亿 token 超时）
+- **启用完整运维体系**（可选）：`bash ops/install.sh`（需用户/主会话确认后执行）

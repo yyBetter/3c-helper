@@ -84,7 +84,7 @@ knowledge/
       TEMPLATE-STANDARD.md      四件套规范（地图/模板/JS/回读）
 bot/                             Telegram bot 桥（唯一需开发的代码）
 extensions/                      pi 扩展（progress-notify / inspect-images）
-ops/                             运维（launchd 守护 + preflight + 熔断）
+ops/                             运维（install/preflight/watchdog 脚本；launchd 未安装）
 scripts/                         Windows 部署脚本
 ```
 
@@ -95,7 +95,7 @@ scripts/                         Windows 部署脚本
 | pi-reactor daemon | 任务调度，collector agent（deepseek-v4-flash，maxDuration 40min） |
 | Telegram bot 桥 | 白名单 chatId，原样转指令，推进度/报告 |
 | 工作浏览器 Canary | 9222 端口，登录态持久（店小秘/52HQB/1688） |
-| ops/ | launchd 自愈 + preflight 门禁 + 日 token 熔断 + 每日摘要 |
+| ops/ | 运维脚本（install/preflight/watchdog）；preflight 门禁 + 日 token 熔断已生效（bridge 内置），launchd 自愈/监控未安装，脚本已就绪待启用 |
 
 ## 文档导航
 
