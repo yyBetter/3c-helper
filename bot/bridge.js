@@ -539,11 +539,16 @@ async function pushAutoProgress() {
 	try {
 		const busy = await isBusy();
 		if (!busy) return; // 无任务不推送
+		// 去重：Agent 的 progress_notify 刚发过（60 秒内）则跳过，避免重复消息
+		try {
+			const st = JSON.parse(readFileSync(join(HOME, ".pi-reactor", "progress-state.json"), "utf8"));
+			if (st?.ts && Date.now() - st.ts < 60_000) return;
+		} catch {}
 		const status = await getTaskStatus();
 		if (!status.startsWith("🔧")) return;
 		const body = status.replace(/（完成后自动推送报告）/g, "");
-		// 每 3 分钟发新消息（用户选择：可见性优先，2026-08-07）
-		await api("sendMessage", { chat_id: CHAT_ID, text: body });
+		// 统一 HTML 风格（与其它消息一致，避免“不同人在说话”）
+		await api("sendMessage", { chat_id: CHAT_ID, text: body, parse_mode: "HTML", disable_web_page_preview: true });
 	} catch (e) {
 		console.error("自动进度推送失败:", e.message);
 	}
