@@ -204,7 +204,8 @@ function buildTask(userText) {
 	return (
 		`用户通过 Telegram 发出指令：${userText}\n` +
 		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。\n` +
-		`【强制约束】单批次不超过 ${MAX_BATCH} 件。如果用户要求 N>${MAX_BATCH}，只做第一批 ${MAX_BATCH} 件并在报告中说明剩余数量。`
+		`【强制约束】单批次不超过 ${MAX_BATCH} 件。如果用户要求 N>${MAX_BATCH}，只做第一批 ${MAX_BATCH} 件并在报告中说明剩余数量。\n` +
+		`【最终输出约束】任务结束时：完整报告必须通过 progress_notify（mode=report）推送给用户；你的最终回复（会作为任务通知再次推送到 Telegram）只写一行简短摘要（≤80 字，如「✅ 认领编辑完成 4/8，报告已推送」），不要重复报告全文，避免用户收到两条重复消息。`
 	);
 }
 
@@ -229,6 +230,25 @@ function appendFeedback(text) {
 }
 
 // ---- 任务状态查询 ----
+// 读 current_task.json 提取当前任务信息（类型/进度/目标/耗时），供状态查询与忙时拒绝复用
+async function currentTaskInfo() {
+	const info = { taskType: null, progress: null, target: null, startTime: null, elapsedMin: null };
+	try {
+		const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
+		if (ct?.type && ct?.status === "running") {
+			const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
+			info.taskType = nameMap[ct.type] ?? ct.type;
+			info.progress = ct.progress ?? null;
+			info.target = ct.target ?? null;
+			if (ct.startedAt) {
+				info.startTime = fmtTime(ct.startedAt);
+				info.elapsedMin = Math.round((Date.now() - new Date(ct.startedAt).getTime()) / 60000);
+			}
+		}
+	} catch {}
+	return info;
+}
+
 async function getTaskStatus() {
 	try {
 		const { stdout } = await exec(REACTOR, ["status"]);
@@ -236,24 +256,8 @@ async function getTaskStatus() {
 		const running = m ? Number(m[2]) : 0;
 
 		// 尝试读 current_task.json 的结构化进度
-		let taskType = null, progress = null, target = null, startTime = null, elapsedMin = null;
-		try {
-			const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
-			if (ct?.type && ct?.status === "running") {
-				const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
-				taskType = nameMap[ct.type] ?? ct.type;
-				progress = ct.progress ?? 0;
-				target = ct.target ?? null;
-				if (ct.startedAt) {
-					startTime = fmtTime(ct.startedAt);
-					elapsedMin = Math.round((Date.now() - new Date(ct.startedAt).getTime()) / 60000);
-				}
-			}
-		} catch {}
-
-		if (!running) {
-			return statusQueryTpl({ running: false });
-		}
+		const ci = await currentTaskInfo();
+		const { taskType, progress, target, startTime, elapsedMin } = ci;
 
 		// 读最近日志获取进展文本
 		const dir = getSessionDir();
@@ -297,9 +301,10 @@ async function getTaskBoard() {
 		const { stdout: runsOut } = await exec(REACTOR, ["runs", "--limit", "6"]);
 		const lines = runsOut.trim().split("\n").filter(Boolean);
 		const parse = (l) => {
-			const m = l.match(/^(live|ok|failed|interrupted)\s+#(\d+)\s+(\S+)\s+(\S+)(?:\s+\((running\s+([^)]+)|(\d+)t)\))?/);
+			// CLI 输出中断为 intr 简写，映射为 interrupted
+			const m = l.match(/^(live|ok|failed|interrupted|intr)\s+#(\d+)\s+(\S+)\s+(\S+)(?:\s+\((running\s+([^)]+)|(\d+)t)\))?/);
 			if (!m) return null;
-			return { state: m[1], job: m[2], agent: m[3], time: m[4], dur: m[6] || (m[7] ? `${m[7]}t` : "") };
+			return { state: m[1] === "intr" ? "interrupted" : m[1], job: m[2], agent: m[3], time: m[4], dur: m[6] || (m[7] ? `${m[7]}t` : "") };
 		};
 		const items = lines.map(parse).filter(Boolean);
 		return boardTpl({ running, pending, items });
@@ -349,10 +354,10 @@ async function handleText(chatId, text, messageId) {
 		return;
 	}
 
-	// ── 忙时拒绝 ──
+	// ── 忙时拒绝（带当前任务信息 + 查询引导）──
 	if (await isBusy()) {
 		await react(chatId, messageId, "🤷");
-		await sendHtml(chatId, rejectTpl());
+		await sendHtml(chatId, rejectTpl(await currentTaskInfo()));
 		return;
 	}
 
@@ -547,8 +552,8 @@ async function pushAutoProgress() {
 		const status = await getTaskStatus();
 		if (!status.startsWith("🔧")) return;
 		const body = status.replace(/（完成后自动推送报告）/g, "");
-		// 统一 HTML 风格（与其它消息一致，避免“不同人在说话”）
-		await api("sendMessage", { chat_id: CHAT_ID, text: body, parse_mode: "HTML", disable_web_page_preview: true });
+		// 统一 HTML 风格 + 写入对话日志（与其它消息一致，避免“不同人在说话”）
+		await sendHtml(CHAT_ID, body);
 	} catch (e) {
 		console.error("自动进度推送失败:", e.message);
 	}
@@ -562,7 +567,8 @@ async function checkFailedRuns() {
 	try { ({ stdout } = await exec(REACTOR, ["runs", "--limit", "5"])); } catch { return; }
 	const lines = stdout.split("\n");
 	for (let i = 0; i < lines.length; i++) {
-		const m = lines[i].match(/^(?:FAIL|failed|interrupted)\s+#(\d+)/);
+		// CLI 输出中断为 intr 简写
+		const m = lines[i].match(/^(?:FAIL|failed|interrupted|intr)\s+#(\d+)/);
 		if (!m) continue;
 		const id = Number(m[1]);
 		if (id <= lastRunId) continue;
@@ -593,7 +599,7 @@ async function checkFailedRuns() {
 	}
 	// 只对已完成的 run 推进 lastRunId（live 的不算，等它出结果）
 	for (const l of lines)
-		if (/^(?:ok|FAIL|failed|interrupted)\s+#(\d+)/.test(l))
+		if (/^(?:ok|FAIL|failed|interrupted|intr)\s+#(\d+)/.test(l))
 			lastRunId = Math.max(lastRunId, Number(l.match(/#(\d+)/)?.[1] ?? 0));
 }
 
@@ -607,7 +613,7 @@ setInterval(async () => {
 	try {
 		const { stdout } = await exec(REACTOR, ["runs", "--limit", "3"]);
 		for (const l of stdout.split("\n"))
-			if (/^(?:ok|FAIL|failed|interrupted)\s+#(\d+)/.test(l))
+			if (/^(?:ok|FAIL|failed|interrupted|intr)\s+#(\d+)/.test(l))
 				lastRunId = Math.max(lastRunId, Number(l.match(/#(\d+)/)?.[1] ?? 0));
 	} catch {}
 })();

@@ -82,6 +82,8 @@ export default function (pi) {
 			"1. [iPhone 17 磁吸壳](https://detail.1688.com/offer/xxx.html)\n" +
 			"2. [AirPods 耳机壳](https://detail.1688.com/offer/yyy.html)\n" +
 			"```\n\n" +
+			"报告结构固定为卡片：标题（📊 + 任务类型）→ 🎯 目标/实际 → 分节要点列表 → 差距原因/异常 → 🔗 抽查链接。" +
+			"禁止用 Markdown 表格（会被转成难读的键值行）——一律用列表；禁止贴原始日志；标题用 ## 不用 #。" +
 			"耗时和 token 消耗会自动附加到报告末尾，不需要你写。",
 		parameters: {
 			type: "object",

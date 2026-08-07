@@ -84,6 +84,7 @@ export function md2html(text) {
 	const lines = s.split("\n");
 	const out = [];
 	let quoteBuf = [];
+	let tableBuf = [];
 
 	const flushQuote = () => {
 		if (quoteBuf.length) {
@@ -92,9 +93,39 @@ export function md2html(text) {
 		}
 	};
 
+	// 表格行: | a | b | → 紧凑键值行（Telegram HTML 不支持表格，转列表）
+	const flushTable = () => {
+		if (!tableBuf.length) return;
+		const rows = tableBuf.map((l) =>
+			l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim()),
+		);
+		// 跳过分隔行（|---|---|）与重复表头行
+		let dataStart = 1;
+		if (rows.length > 1 && rows[1].every((c) => /^:?-{2,}:?$/.test(c.replace(/\*/g, "")))) dataStart = 2;
+		const headers = rows[0];
+		for (let i = dataStart; i < rows.length; i++) {
+			const cells = rows[i];
+			if (cells.length === headers.length && cells.every((v, j) => v === headers[j])) continue; // 重复表头
+			const parts = cells.map((v, j) => {
+				const h = headers[j];
+				if (h && h !== v && !/^-{2,}$/.test(h) && cells.length > 1) return `${inlineFmt(h)}: ${inlineFmt(v)}`;
+				return inlineFmt(v);
+			});
+			out.push("  • " + parts.join(" · "));
+		}
+		tableBuf = [];
+	};
+
 	for (const raw of lines) {
 		const line = raw;
 		let m;
+
+		// 表格: | a | b |（连续行收集，遇到非表格行 flush）
+		if (/^\s*\|.*\|\s*$/.test(line)) {
+			tableBuf.push(line);
+			continue;
+		}
+		flushTable();
 
 		// 标题: ## text / ### text
 		if ((m = line.match(/^(#{2,4})\s+(.+)$/))) {
@@ -135,6 +166,7 @@ export function md2html(text) {
 		flushQuote();
 		out.push(inlineFmt(line));
 	}
+	flushTable();
 	flushQuote();
 
 	return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -181,10 +213,19 @@ export function confirmTpl(data) {
 }
 
 /**
- * 忙时拒绝
+ * 忙时拒绝（带当前任务信息 + 查询引导）
+ * @param {{taskType?:string, progress?:number, target?:number, elapsedMin?:number}} data
  */
-export function rejectTpl() {
-	return `🔧 <b>有任务正在执行中</b>\n${DIVIDER}\n完成后会自动推送报告，请稍后再发指令。`;
+export function rejectTpl(data = {}) {
+	let msg = `🔧 <b>有任务正在执行中</b>\n${DIVIDER}\n`;
+	if (data.taskType) {
+		msg += `📊 ${esc(data.taskType)}`;
+		if (data.progress != null && data.target) msg += ` <b>${data.progress}</b>/<b>${data.target}</b>`;
+		if (data.elapsedMin) msg += ` · ⏱ 已用 <b>${data.elapsedMin}</b> 分钟`;
+		msg += "\n";
+	}
+	msg += `完成后会自动推送报告。\n<i>发「进度」看详情 · 发「任务」看历史 · 发「系统」看健康</i>`;
+	return msg;
 }
 
 /**
@@ -228,12 +269,14 @@ export function boardTpl(data) {
 		: `✅ <b>空闲：无任务执行</b>\n`;
 	if (data.pending > 0) msg += `⏳ <b>排队中</b>: ${data.pending} 个\n`;
 	msg += "\n";
+	// token 可读化：2954619t → 3.0M；状态图标：interrupted → ⚠️
+	const fmtDur = (d) => (d ? d.replace(/(\d+)t$/, (_, n) => fmtTokens(Number(n))) : d);
+	const iconFor = (st) => (st === "live" ? "🔧" : st === "ok" ? "✅" : st === "interrupted" ? "⚠️" : "❌");
 	for (const it of data.items) {
-		const icon = it.state === "live" ? "🔧" : it.state === "ok" ? "✅" : "❌";
 		const tail = it.state === "live"
 			? `运行中(${esc(it.dur)})`
-			: it.dur ? esc(it.dur) : esc(it.state);
-		msg += `${icon} #${esc(it.job)} ${esc(it.agent)} ${tail} · ${esc(it.time)}\n`;
+			: it.dur ? esc(fmtDur(it.dur)) : esc(it.state);
+		msg += `${iconFor(it.state)} #${esc(it.job)} ${esc(it.agent)} ${tail} · ${esc(it.time)}\n`;
 	}
 	msg += `\n<i>发「进度」看详情 · 直接发指令派新任务</i>`;
 	return msg;
