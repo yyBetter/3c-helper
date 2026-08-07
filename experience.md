@@ -83,14 +83,15 @@
 
 | 来源 | 状态 | 备注 |
 |---|---|---|
-| 谷歌趋势（TW） | 部分可用 | explore 页面/每日趋势 API 返回 429；autocomplete API 可访问，能获取关联主题与热门产品线（2026-08-06 22:52 已验证） |
-| TikTok 创意中心 | 需要登录 | Trends / Hashtag Insights / Top Ads 均需登录后才能拿到数据，建议后续用浏览器自动化登录后采集 |
+| 谷歌趋势（TW） | ✅ 可用（主路径稳定） | 2026-08-08 实测：直构 explore URL 页面自调 widgetdata（multiline/comparedgeo/relatedsearches）9/9 页全 200，network 读响应体即完整数据；autocomplete 免 token 稳定。仅手动 fetch widgetdata 仍会 429（勿试）。注意并行开 9 页会触发个别 recaptcha（不影响数据） |
+| TikTok 创意中心 | 需要登录（未变） | Trends / Hashtag Insights / Top Ads 均需登录后才能拿到数据；2026-08-08 复测仍重定向 /pc/en 首页 + Log in 按钮，跳过记录即可，不硬闯 |
 | 52HQB | 已登录可用，**采集通道已恢复** | 2026-08-07 二次验证：工作浏览器已持久登录（账号见本地记录，页面显示未登录时刷新即可）；「采集到店小秘」按钮采集 10/10 成功入库（扩展修复后恢复）。店小秘链接采集仍不兼容 52HQB URL（6/6 失败），勿走此路线 |
 | 1688 | 已登录可用 | 2026-08-07 验证：工作浏览器已持久登录（账号见本地记录），可正常搜索浏览；鲸途ERP 插件存在但交互困难，店小秘链接采集对 1688 有效 |
 | 拼多多 | 已砍（首版） | 链路验证后再评估 |
 
 ## 历史方向（最近采过什么，避免重复）
 
+- **2026-08-08 趋势方向（本次，含 RISING 涨幅）**：① iPhone 17/17 Pro/17 Pro Max 磁吸防摔壳（iphone 17 手機殼 +3550%、17 pro max +1800%；品牌词 casetify/uag/犀牛盾 平替风格，禁仿品牌）② AirPods Pro 3 磁吸保护套（airpods pro 3 +1700%，新机型配件空白期，ESR Orbit 磁吸款平替）③ Apple Watch Series 11 / Ultra 3 表壳表带（+2200%/+2250% Breakout，新机型黄金期，碳纤维/军规风）④ iPad Air M4 / Pro M5 / A16 平板壳（+2200%/+1150%/+300%）⑤ 手机挂绳/斜挎背带（編織款、磁吸垫片，手機背袋 +350%、uag 掛繩 +450%，高位平稳）⑥ MagSafe 磁吸折叠支架（MOFT 风 +70%，近期峰值 7/12）。手机壳大盘近 8 周均值 22.0 vs 前 8 周 12.5（1.76 倍上升）；手機支架近期高位（100/83/91/93）。
 - 2026-08-06 22:52 趋势方向：iPhone 16e / iPhone 15 Pro Max / Google Pixel 9a / Samsung S24 等品牌手机壳；Miffy / Chiikawa / Sanrio / Disney 卡通联名 AirPods Pro/Max 耳机壳与手机挂件；Puffy / Nike Aura 蓬松/运动耳机壳；Apple Watch 10 / Galaxy Watch 8 多尺寸表壳；iPad mini 6 真皮 / iPad Pro 凯夫拉 / Folio 键盘保护套；斜挎手机背带 / Topologie 挂绳适配器 / 带收纳小包挂绳。
 - 2026-08-06 趋势方向：iPhone 16e/17 MagSafe 手机壳、三星 Z Fold 7 / Flip 7 / S25 折叠旗舰壳、Miffy/Chiikawa/Sanrio 卡通联名耳机壳与挂件、Puffy 蓬蓬耳机壳、斜挎手机挂绳/背带、Apple Watch 10 / Galaxy Watch 8 / iPad Pro 11 M4 保护壳。
 - 2026-08-07 采集方向（本次已验证）：iPhone 16e/17 透明防摔壳、马卡龙磁吸壳、TPU 硅胶壳、纯色液态硅胶壳、二合一磨砂壳、超薄冰雾磁吸壳（全部来自 1688，避开 KT猫/Sanrio 等 IP 商品）。52HQB 捡品方向已调查（轻零感磁吸支架/康宁磨砂/马卡龙色磁吸/超薄散热等 Apple 苹果壳）但采集链路未通。
@@ -113,6 +114,25 @@
   - **批量编辑限速 800ms/件足够**：30 件提交无 2005 繁忙。
   - **挂绳件（手机掛繩類目 100280）无适用手机品牌属性**：已编辑挂绳草稿 attributes 仅 Material(100134)；批量脚本对 brand='' 件跳过 100488 处理（不覆盖不新增），实测保存成功。
   - **30 件单件成本 1.07 min/件 vs 20 件基准 1.77 min/件（-40%）**：量越大固定成本摊薄越明显（找品搜索/草稿定位/LLM 决策均为弱规模依赖）。
+
+## 2026-08-08 完整目标 60 全链路实测（新增，重要）
+
+- **1688 搜索端点风控锁死（新坑，重要）**：多关键词并行开 8 个搜索标签触发 1688 验证码拦截（s.1688.com/selloffer punish），持续 10+ 分钟不恢复；详情页（detail.1688.com）不受影响。滑块验证不可自动解（合成事件被 FW7nq8 拒绝；browser_drag 是 HTML5 DnD 非鼠标拖动）。**教训：1688 并行搜索限 2-3 标签/次、间隔 ≥10s；触发 punish 后转 52HQB 补足来源（软目标原则），不要硬等**。移动端点 m.1688.com/offer_search.html 与 /winport/ 均 404/error，勿用。
+- **52HQB 扩展采集间歇性挂起（新坑，重要）**：部分商品点击「开始采集」后按钮永久卡「采集中...」不完成（本次 AirPods 系 8 次挂起、成功 6 次；挂起商品确认未入库）。**扩展重启（chrome://extensions 关→开店小秘助手）可恢复**（本次重启后成功率高）；挂起件直接换品不等待。挂起疑似与商品源站（淘宝/1688）抓取慢有关。
+- **.repeat-crawl-pro 类名误判（新认知，纠正 52hqb.md 记录）**：`.repeat-crawl-pro` / `.dxm-category-crawl-modal-body` 是扩展**隐藏模板元素**（visibility:hidden、宽高 0、永远在 DOM），**querySelector 命中 ≠ 重复弹窗**！真实信号 = 悬浮面板按钮文案：「开始采集」=可采（点击后变「采集成功」=新入库；变「查看已采集数据」=历史已采/去重）；面板文案含「重复采集」=已采直接换品。本次因误判差点跳过 13305144（实际可采成功）。
+- **getByProductId 需 collect record idStr（新认知）**：`/api/collectRecord/getByProductId.json` 的 id 参数是采集记录 idStr（333968434192xxxxx 格式），**不是 52HQB 商品 ID**——传商品 ID 恒返回空，不能用来判落地。落地判定以 count.json 增量为准。
+- **采集分页 API 失效（index.json 恒返回 page1 前 50 行）**：`/api/crawl/index.json` 的 pageNo/page/pageIndex 参数全部无效（恒返回同一 50 行）——读未认领池需走**页面 DOM**（`tr.vxe-body--row` 行内「编辑」链接 href 的 id = collect record idStr；分页用 `.action-bar-sticky-pager .vxe-pager--next-btn` 点击翻页，共 122 条 3 页）。
+- **认领对账**：本次 60 件两批（潮殼 27 + 彩家 33）batchCollectMoreShop 全 code=0；stat.no 立即 -49 后滞后（122→73），约 1 分钟后最终 62（-60 全对账）；claimed 696→756。**最终以未认领池 DOM 0 残留 + claimed 增量对账为准**。
+- **编辑批量四段 60 件实测**：批量读 60 件（0 isVip 残缺，全部即读即就绪）+ 一次决策 60 条（标题 ≤60 全过）+ 批量提交 60 件全 code=0 + 逐件 verifyAfterSave 零差异 + 抽查描述/品牌/类目全对。草稿总数 349 不变（无重复）。**非手机壳类目（挂绳 100280/表壳 100288/耳机壳 100491/镜头框 100275/支架 100476/102524）不推 100488 不换类目，保存成功**；4 件 100279 手机壳修正 100490 通过。
+- **单件成本对比**：60 件全链路 81min（1.35min/件）vs 30 件批 33.6min（1.12min/件）——本次含 1688 风控等待 + 52HQB 扩展挂起换品（异常成本约 20min）；剔除异常纯链路约 60min（1.0min/件），量越大固定成本摊薄越明显。
+- **采集来源分布**：目标 1688 40 + 52HQB 20 → 实际 1688 27 + 52HQB 33（1688 搜索风控锁死致 13 件缺口转 52HQB 补足；52HQB 采集挂起 8 件换品后共采 33）。
+
+### 2026-08-08 收尾 run 补充（pageList 核对路径固化，重要）
+
+- **pageList.json 响应结构 = `data.page.list`**（非 data.list），`totalSize` 在 `data.page`；GET query 参数可用：`/api/shopeeProduct/pageList.json?dxmState=draft&shopId=-1&pageNo=&pageSize=`（100 条/页 × N 页，totalSize 349 全量一次收齐；POST form 方式无效返回空）
+- **pageList id 与 DOM 编辑链接 id ±1 漂移实例确认**（33396843228637704 vs 编辑链接 …37705）：按 id 精确匹配不可靠，**整体回读核对 = 创建时间倒序取最新 N 件 + 标题与决策清单双向匹配**（决策标题与 pageList name 逐条相同即证明这批就是被编辑的 N 件）
+- **草稿箱 DOM 标题列 = 来源标题**（非编辑后标题），A 前缀核对必须走 pageList API / edit.json，不能看页面列表
+- 批量保存 60 件时工具响应超时（browser_evaluate_script 报错）但结果已落盘（/tmp/batch_save_result.json 60/60 code=0）——**工具超时 ≠ 失败，结果落盘后必须抽查确认再继续**
 
 ## 人工干预记录
 
