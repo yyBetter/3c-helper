@@ -39,6 +39,7 @@
 **配方（前端 batchCollectData 真实请求抓包确认）**：
 
 1. **读未认领列表**（拿商品 idStr）：`POST /api/crawl/index.json`，form-urlencoded，`{state:"no", pageNo:1, pageSize:50}` → `data.page.list[].idStr`（price/time/platform 可辅助对账）；权威计数 = `data.stat`（no/claimed/all）
+   - ⚠️ **接口不返回商品标题**（title 字段为空）——店铺匹配（规则关键词）需标题：**一次性 JS 读页面 DOM** 50 行 `tr.vxe-body--row` 的标题+价格，按 price/time 与接口 idStr 对账后合并（实测可用）
 2. **批量认领**：`POST /api/crawl/batchCollectMoreShop.json`，**Content-Type: application/x-www-form-urlencoded**：
    ```
    repetition=0&ids=<idStr1,idStr2,...>&obj=<urlencoded JSON>&isNew=2
