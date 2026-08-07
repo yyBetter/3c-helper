@@ -27,6 +27,28 @@
   站点=`site:'TW'`、描述=`descriptionInfoStr`、属性=`attributes`(JSON字符串)、品牌=`brandInfo`(JSON字符串或 null)、
   折扣=`discountId`、限购=`purchaseLimit`、变种维度=`option1/option1Value/option2/option2Value`、图片=`mainImage/extraImages`
 - `data.product.variations`：变种数组，每项含 `id/idStr/variationSku/price/salePrice/stock/weight/gtinCode/packageLength/Width/Height/option1/option2/sourcePrice(CNY货源价)`
+- ⚠️ **edit.json 的 variations[].id ≠ 保存 JSON variationsStr 里的 id**（UI 序列化用另一套 id，实测 edit.json 读 ...492、UI 保存用 ...491）——**禁止直接改 edit.json 数据构造保存 JSON**（必报 `请检查是否退登店小秘账号或产品是否已被删除`）
+
+### ② 基底获取（最重要，2026-08-07 Step2 实证）
+
+**保存 JSON 必须以目标商品自己的 UI 保存抓包为基底**（保证变种 id 正确、字段全集正确）：
+
+```js
+// 1) 打开目标商品编辑页 → hook FormData → 点「保存」（原样保存，无害）
+const origAppend = FormData.prototype.append;
+FormData.prototype.append = function(k, v, filename) {
+  if (k === 'file' && v instanceof Blob) {
+    const fr = new FileReader();
+    fr.onload = () => { window.__zipReady = fr.result; };
+    fr.readAsDataURL(v);
+  }
+  return origAppend.call(this, k, v, filename);
+};
+// 2) 点保存后解 zip（deflate）得到 shopeeSave.txt JSON = 基底（window.__baseSave）
+// 3) 修改目标字段（name/itemSku/discountId/attributes/variationsStr 价格等）后直调提交
+```
+
+> ⚠️ **绝不用其他商品的保存 JSON 改 id 直调**——会整包覆盖目标商品（2026-08-07 污染事故：商品1 被参考商品数据覆盖，需删草稿重新认领）。基底必须来自目标商品自己。
 
 ### ③ 存接口（已实证，关键）
 

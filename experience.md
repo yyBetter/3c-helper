@@ -24,6 +24,11 @@
   4. **读→改→原样回传**：只改目标字段，其余从 edit.json 原样带回来，避免漏必填字段
   - **剩余瓶颈是内容决策**（标题公式/品牌/描述/价格计算），不再是页面交互——批量任务改为：批量读 → 批量算 → 批量提交 → 批量回读
 
+- **保存基底必须用目标商品自己的 UI 抓包（2026-08-07 Step2 实证 + 污染事故教训）**：
+  1. **edit.json 的 variations[].id ≠ 保存 JSON variationsStr 的 id**（UI 序列化用另一套 id）——直接改 edit.json 数据构造保存 JSON 必被拒（报 `请检查是否退登店小秘账号或产品是否已被删除`，这是通用参数错误不是真退登）
+  2. **正确路径**：打开编辑页 → hook FormData.append → UI 点保存（原样）→ 解 zip 抓该商品自己的 shopeeSave.txt 作基底 → 改字段 → 直调提交。3 件实测 188-1078ms/件成功
+  3. **污染事故**：用参考商品保存 JSON 改 id 直调会把参考商品全字段（含变种）整包覆盖到目标商品——商品1（秒变17磁吸壳）被大孔磁吸数据覆盖，修复需删草稿+重新认领（重认领草稿详情还可能残缺 isVip）。教训：**基底只能来自目标商品自己，禁止跨商品复用保存 JSON**
+
 - **视觉能力上下文膨胀（2026-08-07 晚，A+D 优化解决）**：inspect_images 旧版把每张图的完整 JSON 分析结果返回给主 agent，叠加浏览器快照等工具结果，单任务上下文线性膨胀导致 token 爆炸（run 31 曾达 1049 万 token）。**优化（已落地）**：扩展内部解析模型输出并做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 放 details；主 agent 不再背负逐张 JSON。实测返回从 ~1000+ tokens 降到 ~60 tokens（7 图批次）。**坑**：minimax-m3 会先输出 `<think>` 思维链/逐图解释再输出 JSON——新版 parseRows 只要有效 JSON 行数 ≥ 图片数就静默丢弃噪音，仅当行数不足才报缺少（避免误报+避免 IP 漏过）。SOP/规则已同步（sourcing-template.md / sourcing_rules.md）。
 
 - **运维体系（2026-08-07 部署）**：已建立四层防御——launchd 守护（进程崩溃自愈）+ preflight.sh（任务前置门禁，零 token）+ maxDuration 40min 熔断 + metrics.jsonl 结构化监控。详见 `ops/README.md`。bridge.js 新增：emitTask 前调 preflight、N>10 强制分批、日 token 超 1 亿拒绝新任务。Telegram 新增「系统」命令查环境状态。
