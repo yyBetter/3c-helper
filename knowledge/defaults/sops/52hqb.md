@@ -11,7 +11,8 @@
 
 - 顶部搜索框输入关键词（如「iPhone 16e 手机壳」）→ 回车进入列表页（`/list/new?key=xxx`）
 - 列表页商品卡片为 div（非 a 标签），点击卡片会**在新标签页打开详情页**（注意会积累重复标签，用完关闭）
-- 详情页 URL 格式：`https://www.52hqb.com/good/{商品ID}`（如 `/good/13297501`），也可直接从列表 API（`api.52dsy.com/newapi/goods/goods/getGoodsList`）取 id 构造
+- 详情页 URL 格式：`https://www.52hqb.com/good/{商品ID}`（如 `/good/13297501`）
+- **列表 ID 提取最快路径（2026-08-07 基准实测）**：列表页是 Nuxt 应用，商品数据在 `window.__NUXT__.pinia.goodList`，JS 正则 `"id":(\d{6,})` 一次提取全部商品 ID，无需翻页/无需 API 调用（直接 fetch `api.52dsy.com/newapi/goods/goods/getGoodsList` 缺 token 头会返回空，不要用）
 - 列表页每卡片有「上货」「云商品库」按钮（非采集按钮）
 
 ## 采集（用户确认：商品详情页有「采集」按钮）
