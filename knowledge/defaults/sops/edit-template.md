@@ -20,6 +20,31 @@
 ④ 验  GET  /api/shopeeProduct/edit.json?id=<id>          → 回读对比关键字段
 ```
 
+### ⚡⚡ 批量四段（20 件级，2026-08-07 验收后固化，批量任务首选）
+
+> 单件四段是基底；**批量任务按「批量读 → 批量算 → 批量提交 → 批量回读」执行，禁止逐件循环决策**。
+> 实测基线（run #36）：逐件混合 1-15 件 ~18min；直构一体 16-20 件 ~4min → 批量四段目标 20 件 ≤8min。
+
+1. **批量读（页面 JS 一次执行）**：循环 `GET edit.json?id=<DOM编辑id>`（20 件，间隔 ~300ms），每件只提取**决策最小字段**：
+   `{id, name, cat:categoryId, shopId, cost:variations[].sourcePrice 首个非空, models:option2 去重列表(≤20 个), descHas:描述是否已含店铺特征词, variants:变种数, sku:itemSku}`
+   → 输出 20 行精简 JSON（≈10-15KB，喂 LLM 决策用；**禁止把全量 edit.json 贴进 LLM**——上下文会爆）
+2. **批量算（LLM 一次决策 20 件）**：精简数据一次性给模型，输出 20 件 JSON 数组：
+   `[{id, title, price, promo, brand, catFix?}...]`（标题公式/价格公式/品牌判断按 editing_rules.md，LLM 只输出决策字段）
+3. **批量提交（页面 JS 一次执行）**：循环每件：读 edit.json 全量 → **直构 45 字段保存 JSON**（变种 id 用 edit.json 原值、id 用 URL 编辑 id）→ 改字段（name/itemSku/discountId/attributes/brandInfo/variationsStr 价格促销库存重量）→ zip deflate → POST add.json → 收集 `{code,data,ms}`
+4. **批量回读**：循环 edit.json 对比 name/itemSku/价格/折扣 → 只报差异（抽验 3-5 件 + 整体 pageList 标题 A 前缀核对）
+
+- 每批 20 件；超过 20 件拆批
+- isVip 残缺草稿（edit.json 无 product）→ 先按下方「草稿定位」节 UI 触发生成，再进批量读
+
+### 草稿定位（前置步骤，2026-08-07 实测固化）
+
+> run #35 曾在此花 13min 探索；规律已固化，按步骤执行约 3-6min（20 件）。
+
+1. **拉草稿列表**：`POST /api/shopeeProduct/pageList.json`，**必须带完整参数**（form：`dxmState=draft&shopId=-1` + 分页）→ `total` + 列表（name/创建时间可对账认领范围）
+2. **⚠️ id 漂移**：pageList 返回 id 与编辑页有效 id **±1 漂移无规律**（每件不同）——**权威 id = 草稿箱页面滚动 DOM 收集每行「编辑」链接**（`a[href*="/web/shopeeSite/edit?id="]`），按标题/sourceUrl/创建时间与认领清单对账
+3. **isVip 残缺探测**：`GET edit.json?id=<DOM id>` 返回 `{code:0, data:{product:{...}}}` 即有效；只返回 isVip/无 product = 异步生成未就绪 → **导航编辑页 UI 等加载（d-page-loading 消失）触发详情生成** → 重试探测（限速 ≥1.5s，防 2005）
+4. 探测通过后才进入编辑（单件或批量四段）
+
 ### ① 读接口（已实证）
 
 - `GET /api/shopeeProduct/edit.json?id=<dxmProductId>`，返回 `{code:0, data:{product, arrayVariant, ...}}`

@@ -40,6 +40,7 @@
 
 1. **读未认领列表**（拿商品 idStr）：`POST /api/crawl/index.json`，form-urlencoded，`{state:"no", pageNo:1, pageSize:50}` → `data.page.list[].idStr`（price/time/platform 可辅助对账）；权威计数 = `data.stat`（no/claimed/all）
    - ⚠️ **接口不返回商品标题**（title 字段为空）——店铺匹配（规则关键词）需标题：**一次性 JS 读页面 DOM** 50 行 `tr.vxe-body--row` 的标题+价格，按 price/time 与接口 idStr 对账后合并（实测可用）
+   - **批量店铺匹配（2026-08-07 固化，零成本首选）**：拿到 标题+idStr 合并表后，**一次 JS 表驱动按 store_profiles 关键词规则表批量分类整批**（磁吸/MagSafe/支架/防摔/散热/军工/科技/磨砂/360/碳纤→潮殼；可爱/花朵/爱心/挂绳/珍珠/卡通(非IP)/闪粉/蝴蝶结/少女/果冻→彩家；都无/都有→待定）→ **待定件才 LLM 批量判断**（一次输出全部待定件）→ 仍无法确定报「需人工决定店铺」。**禁止逐件 LLM 往返**
 2. **批量认领**：`POST /api/crawl/batchCollectMoreShop.json`，**Content-Type: application/x-www-form-urlencoded**：
    ```
    repetition=0&ids=<idStr1,idStr2,...>&obj=<urlencoded JSON>&isNew=2
