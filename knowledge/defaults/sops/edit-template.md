@@ -190,6 +190,49 @@ window.__DECISIONS = DECISIONS;
 'ready ' + DECISIONS.length;
 ```
 
+**入口校验（提交前拦截，2026-08-07 最安全组）**——批量提交前先跑校验，不合规件直接改 DECISIONS 重提，省“保存失败→重试”往返：
+
+```js
+// 用法：const problems = validateDecisions(window.__DECISIONS); problems.length && return problems;
+function validateDecisions(ds) {
+  const problems = [];
+  for (const d of ds) {
+    const errs = [];
+    if (!d.id) errs.push('缺 id');
+    if (!d.title || String(d.title).length > 60) errs.push('标题为空/超限(' + String(d.title || '').length + ')');
+    if (!/^\d+$/.test(String(d.price ?? ''))) errs.push('price 非数字(' + d.price + ')');
+    if (!/^\d+$/.test(String(d.promo ?? ''))) errs.push('promo 非数字(' + d.promo + ')');
+    if (Number(d.promo) >= Number(d.price)) errs.push('promo>=price');
+    if (!d.brand) errs.push('缺品牌');
+    if (!d.disc) errs.push('缺折扣');
+    if (errs.length) problems.push({ id: d.id, errs });
+  }
+  return problems;
+}
+```
+
+**提交+回读合并（2026-08-07 最安全组）**——每件保存成功后立即回读对比（不再单独写回读脚本）：
+
+```js
+// batchSave 循环内保存成功后调用：results.push({ id: dec.id, code: res.code, ...(await verifyAfterSave(dec)) })
+async function verifyAfterSave(dec) {
+  const r = await fetch('/api/shopeeProduct/edit.json?id=' + dec.id, { credentials: 'include' }).then(r => r.json());
+  const p = r.data?.product;
+  if (!p) return { verify: 'no-product' };
+  const diffs = [];
+  if (p.name !== dec.title) diffs.push('标题:' + String(p.name || '').slice(0, 24));
+  if (p.itemSku !== 'AI') diffs.push('SKU:' + p.itemSku);
+  const v0 = p.variations?.[0];
+  if (v0 && Number(v0.price) !== Number(dec.price)) diffs.push('价格:' + v0.price);
+  if (v0 && Number(v0.salePrice) !== Number(dec.promo)) diffs.push('促销:' + v0.salePrice);
+  return { verify: diffs.length ? 'DIFF' : 'OK', diffs: diffs.slice(0, 3) };
+}
+```
+
+**决策输出约束（2026-08-07 最安全组）**——批量算提示词必须要求：**只输出 JSON 数组（每件一行对象），无任何解释/分析/markdown 代码块标记**，减少清洗步骤。
+
+**数据走文件（2026-08-07 最安全组）**——批量读结果写 `/tmp/batch_read.json`（browser_evaluate_script 的 filePath 或页面内 localStorage），上下文只保留摘要（`N 件读完，M 件就绪`），禁止把 30 件精简数据全文贴进对话（run #39 已验证此模式）。
+
 **脚本要点**（对应注释）：
 - 变种 id 用 edit.json 原值；`attributes="null"` 字符串已兜底（try/catch + `|| '[]'`）；适用品牌 100488 无则 push
 - `disc`：潮壳3=482616059375847 / 彩家3=930452572520448（LLM 按店铺填）
@@ -210,8 +253,9 @@ window.__DECISIONS = DECISIONS;
 
 ```
 【认领编辑 N】从店小秘未认领池处理 N 件：
+0. 只读必要文件：AGENTS.md（已自动加载）+ experience.md（教训）+ dianxiaomi.md（认领配方）+ edit-template.md（编辑配方）+ store_profiles.md（店铺匹配）+ descriptions/<店铺>.md。其他文件（HANDOFF/TODO/reports/ARCHITECTURE）不需要读，不要浪费时间。
 1. 按 dianxiaomi.md「认领接口直调 + 批量店铺匹配」认领（规则表批量分类，待定件 LLM 一次判断）
-2. 按 edit-template.md「批量四段」编辑：草稿定位（固化步骤）→ 批量读（精简字段）→ LLM 一次决策 N 件 → 批量提交（标准脚本 window.__batchSave）→ 批量回读
+2. 按 edit-template.md「批量四段」编辑：草稿定位（固化步骤）→ 批量读（精简字段，结果写 /tmp 文件，上下文只留摘要）→ LLM 一次决策 N 件（只输出 JSON，无解释）→ 批量提交（标准脚本 window.__batchSave，**先 validateDecisions 入口校验**，提交中每件保存后立即 verifyAfterSave 回读）→ 整体回读只报差异
 3. 每阶段 progress_notify；最终报告 mode=report（固定结构 + 逐节点耗时）
 4. 单件异常记录继续，不中断；写后验证必做
 ```
