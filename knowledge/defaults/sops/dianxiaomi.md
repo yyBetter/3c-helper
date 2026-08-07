@@ -34,6 +34,7 @@
 
 ## 认领与编辑
 
+- **控件定位看页面地图**：编辑页所有字段的稳定选择器/操作方式（含 antd 下拉真实点击、React setVal、变种表列索引）见 `knowledge/defaults/sops/edit-page-map.md`（2026-08-07 测绘），执行时直接引用，不再大快照找控件
 - **认领一次到位（2026-08-07 验证）**：未认领列表点「认领」选店铺 → 确定 → 商品进已认领采集箱**并生成 Shopee 站点草稿**。**不要在「已认领」列表再点认领**（会重复生成相同草稿，需手动删）。
 - 站点草稿箱入口：`https://www.dianxiaomi.com/web/shopeeSite/draft`（每行「编辑」→ `/web/shopeeSite/edit?id=<site_draft_id>`，字段规则见 editing_rules.md）
 - 编辑要点（2026-08-07 实测补充）：
