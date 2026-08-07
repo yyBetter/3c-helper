@@ -505,6 +505,47 @@ async function poll() {
 }
 
 console.log(`bot bridge v2 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset} | HTML 模式`);
+
+// ---- 自动进度推送（固定间隔，用户硬需求 2026-08-07）----
+// 任务运行时每 PROGRESS_INTERVAL_MS 自动推送一条进度（同消息编辑，不刷屏）。
+const PROGRESS_INTERVAL_MS = 3 * 60 * 1000; // 3 分钟
+const PROGRESS_TTL_MS = 30 * 60 * 1000; // 30 分钟内编辑同一条
+const BRIDGE_STATE_FILE = join(HOME, ".pi-reactor", "progress-state-bridge.json");
+
+async function pushAutoProgress() {
+	try {
+		const busy = await isBusy();
+		if (!busy) return; // 无任务不推送
+		const status = await getTaskStatus();
+		if (!status.startsWith("🔧")) return;
+		const body = status.replace(/（完成后自动推送报告）/g, "");
+		let state = null;
+		try {
+			if (existsSync(BRIDGE_STATE_FILE)) state = JSON.parse(readFileSync(BRIDGE_STATE_FILE, "utf8"));
+		} catch {}
+		const canEdit =
+			state?.messageId && state?.chatId === CHAT_ID && Date.now() - (state?.ts ?? 0) < PROGRESS_TTL_MS;
+		if (canEdit) {
+			const r = await api("editMessageText", {
+				chat_id: CHAT_ID,
+				message_id: state.messageId,
+				text: body,
+			});
+			if (r.ok) return;
+		}
+		const r = await api("sendMessage", { chat_id: CHAT_ID, text: body });
+		if (r.ok) {
+			try {
+				writeFileSync(BRIDGE_STATE_FILE, JSON.stringify({ messageId: r.result.message_id, chatId: CHAT_ID, ts: Date.now() }));
+			} catch {}
+		}
+	} catch (e) {
+		console.error("自动进度推送失败:", e.message);
+	}
+}
+
+setInterval(pushAutoProgress, PROGRESS_INTERVAL_MS);
+
 (async () => {
 	while (true) {
 		await poll();
