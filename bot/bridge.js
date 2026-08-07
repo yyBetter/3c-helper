@@ -186,15 +186,18 @@ async function getTaskStatus() {
 		const latest = files[0];
 		if (!latest) return "🔧 任务执行中（无法读取日志）";
 		const lines = readFileSync(join(dir, latest), "utf8").trim().split("\n");
-		// 提取最近 2 条业务性文本（过滤技术噪音）
+		// 提取最近的思考（thinking）与业务文本（过滤技术噪音）
+		const thinks = [];
 		const texts = [];
-		for (let i = lines.length - 1; i >= 0 && texts.length < 2; i--) {
+		for (let i = lines.length - 1; i >= 0 && (thinks.length < 1 || texts.length < 2); i--) {
 			try {
 				const d = JSON.parse(lines[i]);
 				const content = d?.message?.content;
 				if (Array.isArray(content)) {
 					for (const c of content) {
-						if (c?.type === "text" && c.text?.trim()) {
+						if (c?.type === "thinking" && c.text?.trim() && thinks.length < 1) {
+							thinks.push(c.text.trim().slice(0, 200));
+						} else if (c?.type === "text" && c.text?.trim() && texts.length < 2) {
 							const t = c.text.trim();
 							if (t.length < 15) continue;
 							if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of/.test(t)) continue;
@@ -213,8 +216,9 @@ async function getTaskStatus() {
 				progressLine = `📊 ${nameMap[ct.type] ?? ct.type} ${ct.progress ?? 0}/${ct.target ?? "?"}\n`;
 			}
 		} catch {}
+		const thinkLine = thinks.length ? `🧠 正在思考：${thinks[0]}\n` : "";
 		const recent = texts.length ? "• " + texts.join("\n• ") : "（正在处理页面，稍后再问）";
-		return `🔧 任务执行中…\n${progressLine}📈 最近进展：\n${recent}\n\n（完成后自动推送报告）`;
+		return `🔧 任务执行中…\n${progressLine}${thinkLine}📈 最近进展：\n${recent}\n\n（完成后自动推送报告）`;
 	} catch (e) {
 		return `⚠️ 查询失败：${String(e.message).slice(0, 100)}`;
 	}
