@@ -4,6 +4,117 @@
 > 打开编辑页后按 12 步走，每步先按地图定位再操作；保存后用 JS 回读一次性核对。
 > 控件选择器/交互细节见 edit-page-map.md，本文件只写"步骤 + 每步填什么"。
 
+---
+
+## ⚡ 接口直调编辑（2026-08-07 测绘实证，**编辑首选路径**）
+
+> UI 12 步页面路径 8-9 分钟/件 → **接口直调 401ms/件（含 zip 压缩），约 1300 倍提速**。
+> 读→算→存→验 四段全部实测通过（含真实保存 + 回读核对）。
+
+### 四段链路总览
+
+```
+① 读  GET  /api/shopeeProduct/edit.json?id=<id>          → 全字段（product + variations）
+② 算  改 name/itemSku/attributes/brandInfo/variationsStr 等（按 editing_rules.md）
+③ 存  POST /api/shopeeProduct/add.json                   → FormData{file:zip, op:'1'}（401ms）
+④ 验  GET  /api/shopeeProduct/edit.json?id=<id>          → 回读对比关键字段
+```
+
+### ① 读接口（已实证）
+
+- `GET /api/shopeeProduct/edit.json?id=<dxmProductId>`，返回 `{code:0, data:{product, arrayVariant, ...}}`
+- `data.product`：标题=`name`、ParentSKU=`itemSku`、类目=`categoryId`(如 100490)、店铺=`shopId`(潮殼3433948/彩家3523298)、
+  站点=`site:'TW'`、描述=`descriptionInfoStr`、属性=`attributes`(JSON字符串)、品牌=`brandInfo`(JSON字符串或 null)、
+  折扣=`discountId`、限购=`purchaseLimit`、变种维度=`option1/option1Value/option2/option2Value`、图片=`mainImage/extraImages`
+- `data.product.variations`：变种数组，每项含 `id/idStr/variationSku/price/salePrice/stock/weight/gtinCode/packageLength/Width/Height/option1/option2/sourcePrice(CNY货源价)`
+
+### ③ 存接口（已实证，关键）
+
+- `POST /api/shopeeProduct/add.json`，**Content-Type: multipart/form-data**（不是 JSON！）
+- FormData 字段：`file` = zip 文件（内含 **`shopeeSave.txt`**，即整个编辑表单的 JSON 序列化）+ `op` = `'1'`
+- zip 必须 **deflate 压缩（method=8）**——store 模式（method=0）返回 `code:-1 保存对象转换异常`（实测踩坑）
+- zip 内 shopeeSave.txt 的 JSON 结构（45 字段，全量见下）：
+  ```json
+  {"op":1,"id":"<商品id>","opType":"save","shopId":"3433948","categoryId":"100490","site":"TW",
+   "name":"<标题>","itemSku":"<ParentSKU>","attributes":"<JSON字符串：商品属性>","brandInfo":"<JSON字符串>",
+   "descriptionType":"extended","descriptionInfoStr":"<描述HTML>","hasVariation":"1","categoryIds":"",
+   "mainImage":"<;分隔>","extraImages":"<|分隔>","option1":"<维度1名>","option1Value":"[\"..\"]",
+   "option2":"<维度2名>","option2Value":"[...]","variationImageUrls":"{...}",
+   "price":"","salePrice":"0.00","gtinCode":"","stock":"","discountId":0,"purchaseLimit":0,
+   "wholesales":"","minPurchaseLimit":1,"condition":"NEW","daysToShip":"7","weight":"0.2",
+   "packageLength":"16","packageWidth":"8","packageHeight":"5",
+   "variationsStr":"[{\"id\":\"<变种id>\",\"price\":\"95.27\",\"sourceCurrency\":\"CNY\",\"sourcePrice\":20,\"sourcePriceUsd\":2.97,\"sourceDiscountPrice\":20,\"sourceDiscountPriceUsd\":2.97,\"stock\":\"580\",\"weight\":\"0.2\",\"variationSku\":\"\",\"packageLength\":\"16\",\"packageWidth\":\"8\",\"packageHeight\":\"5\",\"gtinCode\":\"\",\"option1\":\"<颜色>\",\"option2\":\"<型号>\",\"variationName\":\"<颜色,型号>\",\"activityStatus\":0,\"daysToShip\":\"7\"}]",
+   "logistics":"[{\"enabled\":true,\"is_free\":false,\"logistic_id\":\"30005\"},...]"}
+  ```
+- **建议做法：读接口 → 改关键字段（name/itemSku/attributes/brandInfo/variationsStr 等）→ 其余字段原样回传**，避免遗漏必填字段
+- 返回 `{code:0, msg:"您的产品已保存成功！", data:"<商品id>"}`；`code:-1` 看 msg（如 zip 格式/字段错误）
+
+### 存接口 JS 模板（zip 构造 + 提交，已实测）
+
+```js
+// 1) 构造 deflate zip（内含 shopeeSave.txt）——浏览器原生 CompressionStream，无需 jszip
+async function makeShopeeZip(saveJson) {
+  function crc32(buf) {
+    let t = crc32.t;
+    if (!t) { t = crc32.t = new Int32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
+    let crc = -1;
+    for (let i = 0; i < buf.length; i++) crc = t[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ -1) >>> 0;
+  }
+  const name = 'shopeeSave.txt';
+  const nameBytes = new TextEncoder().encode(name);
+  const data = new TextEncoder().encode(JSON.stringify(saveJson));
+  const compressed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  const crc = crc32(data), dt = 0, dd = 0x21;
+  const lfh = new Uint8Array(30 + nameBytes.length);
+  const dv = new DataView(lfh.buffer);
+  dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0, true);
+  dv.setUint16(8, 8, true); dv.setUint16(10, dt, true); dv.setUint16(12, dd, true);
+  dv.setUint32(14, crc, true); dv.setUint32(18, compressed.length, true); dv.setUint32(22, data.length, true);
+  dv.setUint16(26, nameBytes.length, true); dv.setUint16(28, 0, true);
+  lfh.set(nameBytes, 30);
+  const cdh = new Uint8Array(46 + nameBytes.length);
+  const cd = new DataView(cdh.buffer);
+  cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
+  cd.setUint16(8, 8, true); cd.setUint16(10, dt, true); cd.setUint16(12, dd, true);
+  cd.setUint32(16, crc, true); cd.setUint32(20, compressed.length, true); cd.setUint32(24, data.length, true);
+  cd.setUint16(28, nameBytes.length, true); cd.setUint16(30, 0, true); cd.setUint16(32, 0, true);
+  cd.setUint16(34, 0, true); cd.setUint16(36, 0, true); cd.setUint32(38, 0, true); cd.setUint32(42, 0, true);
+  cdh.set(nameBytes, 46);
+  const eocd = new Uint8Array(22);
+  const ed = new DataView(eocd.buffer);
+  ed.setUint32(0, 0x06054b50, true); ed.setUint16(4, 0, true); ed.setUint16(6, 0, true);
+  ed.setUint16(8, 1, true); ed.setUint16(10, 1, true);
+  ed.setUint32(12, cdh.length, true); ed.setUint32(16, lfh.length + compressed.length, true); ed.setUint16(20, 0, true);
+  const total = new Uint8Array(lfh.length + compressed.length + cdh.length + eocd.length);
+  total.set(lfh, 0); total.set(compressed, lfh.length); total.set(cdh, lfh.length + compressed.length); total.set(eocd, lfh.length + compressed.length + cdh.length);
+  return total;
+}
+
+// 2) 提交保存
+async function saveProduct(saveJson) {
+  const zipBytes = await makeShopeeZip(saveJson);
+  const fd = new FormData();
+  fd.set('file', new Blob([zipBytes], { type: 'application/zip' }), 'shopeeSave.txt');
+  fd.set('op', '1');
+  const r = await fetch('/api/shopeeProduct/add.json', { method: 'POST', body: fd });
+  return r.json();  // {code:0, msg:'您的产品已保存成功！', data:'<id>'}
+}
+```
+
+> ⚠️ **踩坑**：① FormData 用 `fd.set` 而非 `fd.append`（调试时注入的 hook 可能污染 append，见 experience）；
+> ② zip 必须 deflate（method=8），store 会被服务端拒（`保存对象转换异常`）；③ 变更种表时 `variationsStr` 每项 id 必须保留原 id（改价格/库存即可，勿删 id 字段）。
+
+### ④ 验接口
+
+- 复用 ①：`GET edit.json?id=<id>` 回读，对比 name/itemSku/variations[0].price 等关键字段与预期一致即通过
+- 批量编辑后抽验 3-5 件（项目规则）
+
+---
+
+## 页面路径（原 12 步，接口不可用时回退）
+
 ## 动作模板（12 步，顺序执行）
 
 | 步 | 动作 | 定位（地图节） | 操作 | 填什么 |
