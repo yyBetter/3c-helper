@@ -141,6 +141,14 @@
   - **店小秘 list.json 接口参数失效**：GET query 与 POST form 均返回空列表（地图记录参数不可用），计数回读可靠路径 = count.json（GET state/collectStatus 参数有效）+ 页面 DOM `tr.vxe-body--row` 读列（col_9 标题 / col_16 前来源链接 a[href*="52hqb.com"]）。
   - **时间基线**：10 件双渠道全流程 ~6 分钟（1688 段 ~1min + 52HQB 段 ~3min + 回读 1.5min），其中 52HQB 每件详情页导航+采集约 22s 是最大单项耗时。
 
+- **2026-08-07 验收任务 2 批量四段实测（新增，重要）**：
+  - **attributes 字段可能为字符串 "null"**（分类非默认 100490 的商品常见，如 100275/100487/100491）：`JSON.parse(p.attributes || '[]')` 解析 "null" 得 null（不抛异常）→ 后续 `attrs.map` 崩 `Cannot read properties of null (reading 'map')`。修复：`JSON.parse(...) || []` 兜底。
+  - **标题 60 字服务端计数偏大经验仍有效**：本次 5 件人工算 58-60 字、服务端 len 61-62；压缩去「16 Pro Max」段到 50-51 字后全过。生成标题直接留 ≤55 字余量。
+  - **`this` 绑定坑**：对象方法解构/覆盖调用（`const f = obj.method; f()`）丢 this 或旧闭包残留——覆盖 window 挂载函数时整体重建或显式 .call(core)。
+  - **1688 去重换品流程**：提交返回 `RepeatCrawlList` 即重复（成功数 0 但 repeat 数组有 sourceUrl）→ 立即从备选池换品补采，不要等；重复链接可能此前已采且已认领。
+  - **认领批次混入旧商品风险**：index.json 未认领列表按 id 倒序，批量认领前按 id 段/来源核对目标批次，避免误认领更早未认领商品。
+  - **批量四段实测总耗时**：20 件全链路（采集→认领→编辑→回读）约 15 min（上次验收 59 min），其中批量提交 20 件 ~3 min、批量回读 ~2 min——固化路径稳定可用。
+
 - **2026-08-07 晚 认领编辑 20 批量实测（新增，重要）**：
   - **保存请求走 XHR 不走 fetch**：前端 axios（XHR）提交 add.json——hook `window.fetch` 抓不到 FormData；必须 hook `XMLHttpRequest.prototype.open`（记 url）+ `send`（body instanceof FormData → 取 file Blob）。之前模板里的 FormData.append hook 方案同理脆弱（fd.set 污染坑）。
   - **新认领草稿 edit.json 返回 isVip 残缺是常态**（异步详情生成未就绪）：打开编辑页 UI（DOM 编辑链接 id）加载即触发生成，多数秒级就绪，个别（matex7）30s+ 或 UI 数据可用但 edit.json 仍 isVip——此时**直接抓 UI 保存基底**（基底含全部数据含 sourcePrice 成本，不依赖 edit.json）。
