@@ -28,6 +28,20 @@
 4. 等 `.ant-message` 提示"成功 N 条"（或轮询 checkProcess 异步任务状态）
 5. 分页翻页继续（`--next-btn`）
 
+**⚠️ 认领首选接口直调（不点页面，2026-08-07 实证）**：`POST /api/crawl/batchCollectMoreShop.json` form-urlencoded `{repetition, ids, obj, isNew}`，一次多件秒完成，见 `sops/dianxiaomi.md`「认领接口直调」。UI 点击仅用于：首次确认弹窗结构/异常排查。
+
+## 接口速查（2026-08-07 测绘）
+
+| 接口 | 方法 | 参数 | 用途 |
+|---|---|---|---|
+| `/api/crawl/index.json` | POST form | `state=no/claimed`、pageNo、pageSize | 列表+统计（`data.stat` 权威计数；claimed 参数无效勿用） |
+| `/api/crawl/batchCollectMoreShop.json` | POST form | `repetition, ids, obj, isNew` | **认领**（obj=`{"shopee":"店铺idStr"}` urlencoded） |
+| `/api/checkProcess.json` | POST form | `uuid` | 异步进度轮询 |
+| `/api/collectRecord/getByProductId.json` | POST form | `id`（idStr） | 查认领记录 shopId（限速 1.5s/次） |
+| `/api/crawl/count.json` | GET | state/collectStatus | 计数（页面用） |
+
+店铺 idStr：潮殼=3433948 / 彩家=3523298（或从 index.json `data.accountMap.shopee[].idStr` 动态读）
+
 ## 踩坑（2026-08-07 实战）
 
 - ⚠️ **批量认领（一次 20 件）是异步任务**：`/api/checkProcess.json` 查询可能失败（"成功 0 条"）——**分批认领更可靠**（按店铺 3-5 件一批，页面内勾选→认领→确认）

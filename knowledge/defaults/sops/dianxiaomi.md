@@ -32,6 +32,30 @@
 - 行操作「认领」→ 弹窗「选择店铺-认领到采集箱」选店铺 → 确定 → 弹窗「认领到采集箱」状态完成（成功 1 条）
 - ⚠️ 弹窗默认勾选上次选择的店铺，跨店铺认领需手动切换
 
+## 认领接口直调（2026-08-07 调研实证，**认领首选路径**）
+
+> UI 分批认领 5.5 分钟 → 接口直调 210ms（含轮询），约 1500 倍提速。实测 6+2 件两次调用全部成功。
+
+**配方（前端 batchCollectData 真实请求抓包确认）**：
+
+1. **读未认领列表**（拿商品 idStr）：`POST /api/crawl/index.json`，form-urlencoded，`{state:"no", pageNo:1, pageSize:50}` → `data.page.list[].idStr`（price/time/platform 可辅助对账）；权威计数 = `data.stat`（no/claimed/all）
+2. **批量认领**：`POST /api/crawl/batchCollectMoreShop.json`，**Content-Type: application/x-www-form-urlencoded**：
+   ```
+   repetition=0&ids=<idStr1,idStr2,...>&obj=<urlencoded JSON>&isNew=2
+   obj = {"shopee":"<店铺idStr>"}   # 店铺idStr：潮殼=3433948 彩家=3523298（accountMap 可查）
+   ```
+   → `{code:0, data:{uuid}}`（如 `PRODUCT:CRAWL_BATCH_COLLECT:2425:485988`）
+   - **ids 逗号拼接 = 天然多件批量**（一次 6+ 件实测成功）；多店铺分多次调用（每店一批）
+   - `repetition=1` = 已认领至相同店铺不再认领（UI 勾选框）；`isNew=2` 固定
+3. **轮询进度**：`POST /api/checkProcess.json` form `{uuid}` → `code===0` 即完成（秒级）
+4. **回读核对**（强制）：`POST /api/crawl/index.json` `{state:"no"}` → `data.stat.no` 减少 / `data.stat.claimed` 增加 / `data.shopeeDraftNum` 增加（认领即生成站点草稿）；逐件核可用 `POST /api/collectRecord/getByProductId.json` form `{id:<idStr>}` → `data[0].shopId`（3433948=潮殼 3523298=彩家），**需间隔 ≥1.5s 限速（快查报 2005 系统繁忙）**
+5. 店铺 idStr 动态获取：`data.accountMap.shopee[].idStr`（index.json 响应自带）
+
+**坑**：
+- ❌ `/api/crawl/collect/create.json`（JSON body）不是认领接口——返回 `crawl url is empty`（那是其他采集链路）
+- ❌ `state:"claimed"` 参数无效（返回的仍是 no 列表）——计数一律读 `stat` 字段
+- ⚠️ 直调后页面 tab 计数不会自动刷新，刷新页面或重新读 index.json 即可
+
 ## 认领与编辑
 
 - **控件定位看页面地图**：编辑页所有字段的稳定选择器/操作方式（含 antd 下拉真实点击、React setVal、变种表列索引）见 `knowledge/defaults/sops/edit-page-map.md`（2026-08-07 测绘），执行时直接引用，不再大快照找控件

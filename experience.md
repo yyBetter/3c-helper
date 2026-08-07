@@ -59,6 +59,14 @@
   - **未认领区批量删除手机整机（与采集失败 tab 同链路，验证有效）**：JS 按标题匹配定位行 checkbox 勾选（10 行，页面提示「已选 10 条」校验）→ 顶部「批量操作」→「批量删除」→ 弹窗「确 定」→ 计数 -10（全部 689→679，未认领 136→126），搜索「智能手机」「全网通」0 结果回读确认。
   - **踩坑：JS 点击分页按钮会误跳 403**（点击元素命中错误导致导航到 /web/403「没有该功能访问权限」，重新导航数据采集页即可恢复，非真权限问题）；**页面搜索框清空后需刷新页面重置筛选**（fill 空值不触发重置，tab 计数停在 0）。
 
+- **2026-08-07 认领接口直调调研（新增，重要，已实证）**：
+  - **认领接口**：`POST /api/crawl/batchCollectMoreShop.json`（form-urlencoded：`repetition=0&ids=<逗号拼接idStr>&obj=<urlencoded {"shopee":"店铺idStr"}>&isNew=2`）→ `{code:0,data:{uuid}}` → 轮询 `POST /api/checkProcess.json` form `{uuid}` 到 code=0（秒级）。**天然批量**：ids 逗号拼接一次多件（实测 6+2 件全成功）。
+  - **提速实测**：UI 分批认领 5.5 分钟（330s）→ 接口直调 210ms（提交+轮询），**约 1500 倍**。端到端（读列表+认领+回读）约 3s。
+  - **店铺 idStr**：潮殼=3433948、彩家=3523298（`index.json` 响应 `data.accountMap.shopee[].idStr` 动态可查）。
+  - **回读**：`POST /api/crawl/index.json` form `{state:"no"}` → `data.stat.no/claimed`（权威计数）+ `data.shopeeDraftNum`（草稿数，认领即生成）；逐件核 `POST /api/collectRecord/getByProductId.json` form `{id}` → `data[0].shopId`（**限速：间隔≥1.5s，快查报 2005 系统繁忙**）。
+  - **坑（重要）**：① `collect/create.json`（JSON body）不是认领接口，报 `crawl url is empty`；② `state:"claimed"` 参数无效（返回仍是 no 列表），计数一律读 stat 字段；③ 直调后页面 tab 计数不自动刷新，刷新页面/重读接口即可。
+  - **验证记录**：stat no 101→92（-9）/claimed 586→595（+9）/草稿 140→149（+9）全对账；getByProductId 抽查 5 件 shopId 全正确（潮殼×3 彩家×2）；草稿箱首行「曾企業 潮殼」✓。**本次实测顺带认领 9 件（潮殼7+彩家2）**。
+
 ## 来源状态
 
 | 来源 | 状态 | 备注 |
