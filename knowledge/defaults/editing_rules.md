@@ -9,8 +9,7 @@
 - 编辑页：`https://www.dianxiaomi.com/web/shopeeSite/edit?id=<site_draft_id>`（认领后的**站点草稿**）
 - ⚠️ 采集箱编辑页（`productCrawl/edit`）不是认可的编辑入口。
 - **认领后直接进入编辑页开始编辑**，不绑定任何外部台账/ID 核对（站点 ID、参考 ID 一律不关心）。
-- **执行模板（强制）**：按 `sops/edit-template.md` 的 12 步动作模板执行（定位见 edit-page-map.md），变种表用 JS 批量填、保存后用 JS 回读；禁止逐项点击、禁止大快照。
-- 编辑动作按页面从上到下的自然顺序执行：类目 → 标题 → Parent SKU → 商品种类 → 适用品牌 → 描述 → 折扣活动 → 价格 → 保存 → 回读验证。
+- **执行模板（强制）**：按 `sops/edit-template.md` 的 12 步动作模板执行（定位见 edit-page-map.md），变种表用 JS 批量填、保存后用 JS 回读；禁止逐项点击、禁止大快照。**步骤顺序以模板为准**（类目→标题→ParentSKU→种类→品牌→适用手机品牌→描述→变种表批量→折扣→保存→JS 回读→报告）。
 
 ## 1. 类目（分类预检）
 

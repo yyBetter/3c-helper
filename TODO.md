@@ -4,7 +4,8 @@
 
 ## 🔴 高优先级（影响链路完整性）
 
-- [ ] **52HQB 店小秘助手扩展修复**：Canary 工作浏览器中扩展 Service Worker「无效」、content script 就绪超时；用户手动点击采集也不可用。需在 Canary 里移除旧扩展 → 从 Chrome 商店重装（复制安装不完整）。修复后验证 52HQB 按钮采集链路
+- [x] **52HQB 店小秘助手扩展修复** ✅ 已完成（2026-08-07）：扩展恢复正常，按钮采集回测 10/10 成功
+- [ ] **3 件商品标题补写**（2026-08-06 认领编辑验证时标题留空）：潮殼磁吸壳 / 彩家花朵壳 / 彩家珍珠挂绳，按新规则补带 A 前缀标题
 - [ ] **规则修订①（成本来源）**：认领编辑实测——编辑页促销价栏实为 TWD 售价（≈USD×32），非 CNY 成本。成本应以**采集箱「货源价格(CNY)」**为准。修订 `editing_rules.md` §8.1
 - [ ] **规则修订②（折扣活动按店铺）**：彩家店铺折扣活动选「彩家3」而非「潮殼3」。修订 `editing_rules.md` §7 为按店铺区分
 - [ ] **标题超 60 字策略**：1688 手机壳普遍 36 型号全覆盖必超 60 字，需人工定策略（压缩钩子？型号截断规则？）后更新标题规则
@@ -22,7 +23,7 @@
 ## 🟢 低优先级（产品化与增强）
 
 - [ ] **Windows 适配**（阶段 4 部署包一起做）：① 代码跨平台化——bot/bridge.js + progress-notify.js 硬编码 /Users/shawn 路径，改 os.homedir() + 相对路径 ② 服务管理——pi-reactor 只有 systemd/launchd，Windows 需任务计划程序/NSSM ③ 安装脚本 install.ps1 ④ bash 环境要求（Git Bash/MSYS2/WSL）⑤ Unix socket→named pipe 实测 ⑥ Windows 版 Chrome Canary 启动适配
-- [ ] **图片识别能力（inspect_image 扩展）**：调 kimi-k2.6 视觉模型，用于主图判断/材质识别/验证码/店铺匹配——新分支开发
+- [x] **图片识别能力（inspect_images 扩展）** ✅ 已完成（2026-08-07）：opencode-go/minimax-m3 视觉通道（~600 token/张），已配给 collector，找品主图视觉筛选规则已入 sourcing_rules
 - [ ] **TikTok 趋势源登录**：需在工作浏览器登录一次 TikTok（登录态持久）
 - [ ] **部署包**：安装脚本（Mac/Windows）+ 初始化向导 + 客户使用说明（阶段 4）
 - [ ] **bot 桥常驻管理**：开机自启/崩溃恢复（launchd/任务计划）
