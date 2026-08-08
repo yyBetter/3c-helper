@@ -223,6 +223,8 @@ export function rejectTpl(data = {}) {
 		if (data.progress != null && data.target) msg += ` <b>${data.progress}</b>/<b>${data.target}</b>`;
 		if (data.elapsedMin) msg += ` · ⏱ 已用 <b>${data.elapsedMin}</b> 分钟`;
 		msg += "\n";
+	} else if (data.fileStatus === "unreadable") {
+		msg += "⏳ 任务状态读取中，请稍候\n";
 	}
 	msg += `完成后会自动推送报告。\n<i>发「进度」看详情 · 发「任务」看历史 · 发「系统」看健康</i>`;
 	return msg;

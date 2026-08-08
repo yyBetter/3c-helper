@@ -1,37 +1,64 @@
 # 待办事项（TODO）
 
-> 2026-08-07（晚）更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
+> 2026-08-09 更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
+> 上一轮全部任务已完成（编辑接口直调落地、60 件全链路验证、运维脚本编写等），下方为全局诊断后的新待办。
 
-## 🔴 高优先级（编辑提速，当前主线）
+## ✅ 上一轮已完成（归档）
 
-- [x] **Step 1：编辑接口测绘**——✅ 完成（2026-08-07 晚）：读 `GET shopeeProduct/edit.json` + 存 `POST shopeeProduct/add.json`（multipart: file=deflate zip 内含 shopeeSave.txt 全表单 JSON + op=1），实测 401ms/件保存成功；四段模板已沉淀到 edit-template.md「⚡ 接口直调编辑」节
-- [x] **Step 2：编辑接口直调小批量验证（3 件）**——✅ 完成（2026-08-07 晚）：双色边（潮殼 499/459）、猫咪（彩家 289/239 + 类目修正）、秒變防摔补标题（潮殼 349/299）3/3 全通 + 回读核对。**关键方法：保存基底必须用目标商品自己的 UI 抓包**（edit.json 变种 id ≠ 保存 id，跨商品基底会整包覆盖目标——商品1 污染事故教训）；含决策约 1-2 分钟/件
-- [x] **审查 Agent 越权改动**——✅ 审计完成（2026-08-07 晚）：① ops/ 保留，但**实测未部署**（launchd 无 plist、无 metrics.jsonl、ops/README.md 与 config.sh 不存在）——文档已改为现实，是否执行 `bash ops/install.sh` 待用户确认 ② inspect_images A+D 优化保留（以 A+D 返回逻辑为准；已同步修正 store_profiles 兜底流程） ③ Windows 适配保留（代码已完成，真机验收待做）
-- [x] **代码 bug 修复（2026-08-07 晚，用户授权）**：① bridge 读 current_task.json 字段名 startedAt→started_at（进度时间显示修复）+ nameMap 补 claim_edit_verify ② bridge 看板 parse 正则适配 pi-reactor runs 实测格式（token/时间错位修复）+ format.js ISO 时间戳格式化 ③ progress-notify report 后 startTs 清零 + isStale 含 !startTs（防 <30min 连续任务报告耗时虚高）。已重启 bridge 生效
-- [ ] **认领编辑收尾**：剩余 4 件编辑（jobId 24 终止时 4/8）+ 2 件补标题（3 件中秒變防摔已完成）+ 商品1（秒变17磁吸壳）污染删稿需重新采集/认领 ≈ 7 件（以店小秘实时池为准）——接口直调已就绪，可直接用四段模板批量处理
+- [x] 编辑接口直调测绘 + Step2 验证 + 批量四段固化（401ms/件，1300 倍提速）
+- [x] 60 件全链路验证（采集 60/60 -> 认领 60 -> 编辑 60/60 -> 回读零差异）
+- [x] 认领接口直调（210ms，1500 倍提速）
+- [x] 全局测绘：六环节四件套（地图+模板）全产出
+- [x] Telegram 体验升级 + 环境修复 + 眼睛上线 + 店铺规则表
+- [x] 代码 bug 修复（bridge 字段名/正则/format.js/progress-notify）
+- [x] 审查 Agent 越权改动（ops 保留但未部署，文档已校正）
+- [x] Windows 脚本编写（install.ps1/register-services.ps1/update.ps1，真机验收待做）
+- [x] 认领编辑收尾（剩余件已由 60 件全链路任务消化）
 
-## 🟡 中优先级（规模与自动化）
+---
 
-- [ ] **灵活性验证**：4 类指令实测（更新趋势/采集 N/认领编辑 N/完整目标 N）
-- [ ] **规模化验证（1000 件/天）**：依赖编辑接口直调落地后的成本重算
-- [ ] **店小秘批量编辑能力调研**：批量改字段功能是否存在
-- [ ] **定时触发（cron）**：时区确认 + 每日任务配置
-- [ ] **成本核算指标**：每次任务报告带 token + 单件成本（PERFORMANCE.md 持续更新）
+## 🔴 严重（影响核心功能或部署）
 
-## 🟢 低优先级（产品化与增强）
+- [ ] **D1：install.sh 硬编码绝对路径，破坏单租户部署模型**
+  - `PROJ="/Users/shawn/Project/3c-helper"` 和 `NODE_PATH` 版本号写死，客户部署时 launchd plist 指向不存在的路径
+- [ ] **D2：批量编辑脚本硬编码店铺文案，与 editing_rules.md "无需改代码"声明矛盾**
+  - `buildSaveJson()` 里 `DESC_CAIJIA`/`DESC_CHAOKE` 常量 + shopId 三元判断，新增店铺必须改 JS
+- [ ] **D3：current_task.json 读写竞态，可能导致并发任务冲突**
+  - bridge 用 `JSON.parse(readFileSync(...))` 读，agent 用 `writeFileSync` 写（非原子），读到半截 JSON 会被 try/catch 吞掉 -> bridge 误判空闲 -> 接受新指令
 
-- [ ] **🔧 全链路验收（用户已确认一致性，下一步）**：跑一次完整任务（建议「认领编辑 4」起步），验收关注：① 每个节点耗时（报告必须附逐节点耗时：搜索/粗筛/采集/回读/认领/编辑/保存/回读）② 最终汇报质量（固定结构 + 回读核对结果 + 抽查链接）
-- [ ] **Windows 真机 Spike**：Git Bash + pi 链路 / named pipe / NSSM 服务 / Canary+扩展（WINDOWS-DESIGN.md 有完整清单）
-- [ ] **TikTok 趋势源登录**（工作浏览器登录一次）
-- [ ] **部署包**：初始化向导 + 客户使用说明
-- [ ] **bot 桥开机自启**（launchd 已由 Agent 建，验证）
-- [ ] **3 件商品标题补写**（2026-08-06 留空：潮殼磁吸壳/彩家花朵壳/彩家珍珠挂绳）
+## 🟠 高（影响可靠性或正确性）
 
-## ✅ 已完成（最近）
+- [ ] **D4：bridge 批次上限（10）vs reactor 直发（60+）双轨行为未统一**
+  - 同一指令，Telegram 触发只做 10 件，reactor 直发做 60 件，软目标原则被架空
+- [ ] **D5：watchdog.sh 依赖 python3，但 preflight.sh 刻意回避 python3**
+  - 两个脚本对运行环境假设矛盾，Windows/无 python3 环境下 watchdog 静默失败
+- [ ] **D6：experience.md 无限增长，"遗忘机制"未实际执行**
+  - 文件已超 50KB，含大量一次性调试细节（情景记忆），不是语义记忆；每次任务开头读取消耗大量 token
+- [ ] **D7：stat 滞后 -> 重复草稿，已知问题但无系统性防护**
+  - 依赖 agent 每次遵守"重试前 getByProductId 确认"，一旦遗漏就产生脏数据；60 件需 90s 验证
 
-- [x] 全局测绘：采集/找品/趋势 地图+模板全产出（六环节四件套齐备）
-- [x] **编辑接口直调测绘（Step 1）**：读/存接口全破解，401ms/件实测成功（2026-08-07 晚）
-- [x] Telegram 体验升级：3 分钟新消息推送 / 闲聊不触发任务 / thinking 可见 / HTML 统一风格 / 对话日志
-- [x] 环境修复：NODE_PATH 方案（弃符号链接）+ 事故沉淀 + 先检索后探索原则
-- [x] 眼睛上线：inspect_images（minimax-m3）+ 视觉筛选规则
-- [x] 店铺规则表 + 分批认领 + 12 步编辑模板 + JS 回读
+## 🟡 中（影响可维护性或边界场景）
+
+- [ ] **D8：bot 桥回调处理有死代码**（feedback:good/bad、logged_in 回调永不触发）
+- [ ] **D9：无日志轮转**（telegram-chat.log / bot-bridge.log 无限增长）
+- [ ] **D10：token 预算只管 bridge 触发的任务，reactor 直发/cron 无限制**
+- [ ] **D11：无版本锁定，pi 更新会破坏运行环境**（MODULE_NOT_FOUND 事故已发生）
+- [ ] **D12：sourcing_rules.md 过于单薄**（平台偏好空白、无价格区间、IP 词与 template 不同步）
+- [ ] **D13：清理环节缺少正式 SOP 四件套**（无 page-map/template，步骤散在 dianxiaomi.md）
+
+## 🟢 低（改进建议）
+
+- [ ] **D14：bot-offset.txt 非原子写入**（崩溃后可能重复处理消息）
+- [ ] **D15：reports.md 有占位符模板行未清理**（2026-xx-xx 行混在实际报告中）
+- [ ] **D16：sourcing_rules.md 与 sourcing-template.md 的 IP 排除词列表不同步**
+- [ ] **D17：preflight.sh 在 Windows 原生环境可能无法运行**（依赖 bash/curl/grep）
+
+---
+
+## 📋 上一轮遗留（低优先级，非诊断项）
+
+- [ ] Windows 真机 Spike（Git Bash + pi 链路 / NSSM 服务 / Canary+扩展）
+- [ ] TikTok 趋势源登录（工作浏览器登录一次）
+- [ ] 部署包：初始化向导 + 客户使用说明
+- [ ] 规模化验证（1000 件/天）：分批 + cron + 日预算决策
+- [ ] 定时触发（cron）：时区确认 + 每日任务配置

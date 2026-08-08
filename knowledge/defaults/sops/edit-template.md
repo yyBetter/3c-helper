@@ -48,9 +48,14 @@ const DECISIONS = [
   { id: '<草稿编辑id>', title: 'A 鉤子 Apple 蘋果 iPhone 17 Pro Max 17 Pro 手機殼', price: '279', promo: '229', brand: 'Apple', disc: '<潮壳3或彩家3 discountId>', cat: null }
   // ...其余件
 ];
-// 店铺文案（从 knowledge/defaults/descriptions/<店铺名>.md 读取填入）
-const DESC_CAIJIA = '<彩家文案>';   // 注：descriptions/ 内是纯文本，需经 textToHtml 转 HTML
-const DESC_CHAOKE = '<潮殼文案>';
+// ===== 店铺配置：从 config/stores.json 动态注入（新增店铺不改脚本，只改 stores.json）=====
+// Agent 执行前读 config/stores.json + 各 descriptionFile，构造 SHOPS 映射：
+const SHOPS = {
+  // '<shopIdStr>': { name, desc: '<描述文案HTML>', discountId: '<折扣ID>' }
+  // 示例：
+  // '3433948': { name: '潮殼', desc: textToHtml('...'), discountId: '482616059375847' },
+  // '3523298': { name: '彩家', desc: textToHtml('...'), discountId: '930452572520448' },
+};
 
 function textToHtml(t) {
   const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
@@ -143,11 +148,12 @@ function buildSaveJson(p, dec, shopId) {
   if (!hasBrand) {
     attrs.push({ mandatory: true, attribute_id: 100488, original_attribute_name: 'Applicable Mobile Brand', is_mandatory: true, input_validation_type: null, format_type: null, date_format_type: null, input_type: null, attribute_unit: null, attribute_type: null, attribute_value_list: [{ value_id: 0, original_value_name: dec.brand, display_value_name: null, value_unit: '', parent_attribute_list: null, parent_brand_list: null }], mandatory_region: null, max_input_value_number: null });
   }
-  // 描述：防重追加（含店铺特征词则跳过）
-  const descText = shopId === '3523298' ? DESC_CAIJIA : DESC_CHAOKE;
-  const descAppend = textToHtml(descText);
+  // 描述：从 SHOPS 映射读店铺文案（防重追加）
+  const shop = SHOPS[String(p.shopId)];
+  const descText = shop?.desc || '';
+  const descAppend = descText ? textToHtml(descText) : '';
   const baseDesc = p.descriptionInfoStr || '';
-  const finalDesc = /新品不斷|下標須知|免運/.test(baseDesc) ? baseDesc : baseDesc + descAppend;
+  const finalDesc = !descAppend || /新品不斷|下標須知|免運/.test(baseDesc) ? baseDesc : baseDesc + descAppend;
   return {
     op: 1, id: dec.id, opType: 'save', shopId: String(p.shopId),
     categoryId: dec.cat || String(p.categoryId), site: p.site || 'TW',
@@ -235,7 +241,7 @@ async function verifyAfterSave(dec) {
 
 **脚本要点**（对应注释）：
 - 变种 id 用 edit.json 原值；`attributes="null"` 字符串已兜底（try/catch + `|| '[]'`）；适用品牌 100488 无则 push
-- `disc`：潮壳3=482616059375847 / 彩家3=930452572520448（LLM 按店铺填）
+- `disc`：从 config/stores.json 读取，按 dec.shopId 对应的 discountId 填（Agent 执行前读 stores.json 注入 SHOPS）
 - `cat`：null=保持原类目；需修正填 `100490`（手機保護周邊）
 - 调用：`await window.__batchSave(window.__DECISIONS)` 返回 `[{id, code, msg}]`；失败件用 `onlyId` 单件重试
 - 执行前若页面已有旧版 `window.__batchSave`（上次任务残留），先 `delete window.__batchSave` 再执行
@@ -263,7 +269,7 @@ async function verifyAfterSave(dec) {
 ### ① 读接口（已实证）
 
 - `GET /api/shopeeProduct/edit.json?id=<dxmProductId>`，返回 `{code:0, data:{product, arrayVariant, ...}}`
-- `data.product`：标题=`name`、ParentSKU=`itemSku`、类目=`categoryId`(如 100490)、店铺=`shopId`(潮殼3433948/彩家3523298)、
+- `data.product`：标题=`name`、ParentSKU=`itemSku`、类目=`categoryId`(如 100490)、店铺=`shopId`（与 config/stores.json 的 shopIdStr 对应）、
   站点=`site:'TW'`、描述=`descriptionInfoStr`、属性=`attributes`(JSON字符串)、品牌=`brandInfo`(JSON字符串或 null)、
   折扣=`discountId`、限购=`purchaseLimit`、变种维度=`option1/option1Value/option2/option2Value`、图片=`mainImage/extraImages`
 - `data.product.variations`：变种数组，每项含 `id/idStr/variationSku/price/salePrice/stock/weight/gtinCode/packageLength/Width/Height/option1/option2/sourcePrice(CNY货源价)`
