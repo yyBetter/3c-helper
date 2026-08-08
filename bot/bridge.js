@@ -232,9 +232,11 @@ async function currentTaskInfo() {
 			info.progress = ct.progress ?? null;
 			info.target = ct.target ?? null;
 			// ⚠️ 2026-08-07 修复：文件字段是 started_at（下划线），原读 startedAt 永远拿不到
+			// ⚠️ 2026-08-08 修复：started_at 可能为未来时间（agent 写入失误）→ 负数钳制为 0，避免显示负分钟
 			if (ct.started_at) {
 				info.startTime = fmtTime(ct.started_at);
-				info.elapsedMin = Math.round((Date.now() - new Date(ct.started_at).getTime()) / 60000);
+				const elapsed = Math.round((Date.now() - new Date(ct.started_at).getTime()) / 60000);
+				info.elapsedMin = elapsed > 0 ? elapsed : 0;
 			}
 		}
 	} catch {
@@ -265,13 +267,15 @@ async function getTaskStatus() {
 				for (let i = lines.length - 1; i >= 0 && recentTexts.length < 2; i--) {
 					try {
 						const d = JSON.parse(lines[i]);
+						// ⚠️ 2026-08-08 修复：只取 assistant 的 text 内容（跳过 toolResult/思考），并过滤浏览器工具输出噪音
+						if (d?.message?.role !== "assistant") continue;
 						const content = d?.message?.content;
 						if (Array.isArray(content)) {
 							for (const c of content) {
 								if (c?.type === "text" && c.text?.trim()) {
 									const t = c.text.trim();
 									if (t.length < 15) continue;
-									if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of/.test(t)) continue;
+									if (/Script ran|Latest page snapshot|^```|^\{"|^uid=|Snapshot of|Successfully (clicked|navigated|pressed|typed|wrote)|## Pages \d+:|\[Image:|Network requests|tool call|browser_/.test(t)) continue;
 									recentTexts.push(t.slice(0, 130));
 								}
 							}
@@ -536,40 +540,61 @@ async function pushAutoProgress() {
 // ---- 失败诊断：新失败的 run 自动提取错误 + session 尾部推 Telegram ----
 let lastRunId = 0;
 
+// ⚠️ 2026-08-08 修复：产物已落地（收尾断连 ≠ 真失败，见 experience.md 教训）→ 不判失败
+// 判定依据：current_task.json 已 completed，或 session 尾部出现完成标志
+function workLanded(tail) {
+	try {
+		const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
+		if (ct?.status === "completed") return true;
+	} catch { /* 读不到则靠 tail 判断 */ }
+	return !!tail && /(任务完成|完成 ✅|全部完成|全链路执行完毕|已发送|报告已推送|最终报告|final report|全部达标)/i.test(tail);
+}
+
 async function checkFailedRuns() {
 	let stdout;
 	try { ({ stdout } = await exec(REACTOR, ["runs", "--limit", "5"])); } catch { return; }
 	const lines = stdout.split("\n");
 	for (let i = 0; i < lines.length; i++) {
-		// CLI 输出中断为 intr 简写
-		const m = lines[i].match(/^(?:FAIL|failed|interrupted|intr)\s+#(\d+)/);
+		// CLI 输出格式（实测 2026-08-08）：
+		//   FAIL #51 collector crash 16854353t  2026-08-08T05:21:08.834Z  <sid>
+		//        Connection error.
+		//   FAIL #50 collector provider_error 15522581t  2026-08-08T04:51:08.237Z  <sid>
+		//        terminated
+		const m = lines[i].match(/^(?:FAIL|failed|interrupted|intr)\s+#(\d+)\s+(\S+)\s+(\S+)(?:\s+(\d+)t)?\s*(\S+)?\s*([0-9a-f-]{36})?/);
 		if (!m) continue;
 		const id = Number(m[1]);
 		if (id <= lastRunId) continue;
-		// 错误详情：下一行缩进文本，或本行截取
+		const reason = m[3] || "未知";
+		// 错误详情：下一行缩进文本（errorSummary）优先，否则用 reason
 		const detail = lines[i + 1]?.startsWith(" ")
 			? lines[i + 1].trim()
-			: lines[i].replace(/^FAIL\s+#\d+\s+\S+\s+\S+\s*/, "") || "未知";
-		// session 日志尾部：最后几条 Agent 文本动作
-		const sid = lines[i].match(/[0-9a-f-]{36}/)?.[0];
+			: reason;
+		// session 日志尾部：最后几条 Agent 完成动作（只取 assistant 的 text，跳过工具输出）
+		const sid = m[6];
 		let tail = "";
 		if (sid) {
 			const dir = getSessionDir();
 			// 文件名 = 时间戳_<sid>.jsonl，按 sid 匹配
 			const sf = dir && readdirSync(dir).find((f) => f.endsWith(".jsonl") && f.includes(sid));
 			if (sf) {
-				for (const l of readFileSync(join(dir, sf), "utf8").trim().split("\n").slice(-8).reverse()) {
+				for (const l of readFileSync(join(dir, sf), "utf8").trim().split("\n").slice(-10).reverse()) {
 					if (tail.length > 200) break;
 					try {
-						for (const c of JSON.parse(l)?.message?.content ?? [])
-							if (c?.type === "text" && c.text?.length > 15 && !/^```|Snapshot|uid=|Script ran/.test(c.text))
+						const d = JSON.parse(l);
+						if (d?.message?.role !== "assistant") continue;
+						for (const c of d.message.content ?? [])
+							if (c?.type === "text" && c.text?.trim().length > 15 && !/^```|Snapshot|uid=|Script ran|Successfully (clicked|navigated|pressed|typed)/.test(c.text))
 								tail += `• ${c.text.trim().slice(0, 100)}\n`;
 					} catch {}
 				}
 			}
 		}
-		await sendHtml(CHAT_ID,
-			`❌ <b>任务失败</b> #${id}\n原因：${esc(detail.slice(0, 150))}${tail ? `\n\n最后动作：\n${esc(tail)}` : ""}`);
+		// ⚠️ 2026-08-08 修复：产物已落地 → 发"中断"而非"失败"，避免误导（run #40/#42/#45/#48/#50 均为收尾断连误报）
+		const landed = workLanded(tail);
+		const head = landed
+			? `⚠️ <b>任务中断</b> #${id}（产物已落地，非真失败）\n原因：${esc(detail.slice(0, 150))}`
+			: `❌ <b>任务失败</b> #${id}\n原因：${esc(detail.slice(0, 150))}`;
+		await sendHtml(CHAT_ID, head + (tail ? `\n\n最后动作：\n${esc(tail)}` : ""));
 	}
 	// 只对已完成的 run 推进 lastRunId（live 的不算，等它出结果）
 	for (const l of lines)

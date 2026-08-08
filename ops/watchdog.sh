@@ -37,6 +37,8 @@ $fix"; }
 R="$HOME/.pi/agent/npm/node_modules/.bin/pi-reactor"
 N="$HOME/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules"
 
-CHK "pi-reactor" "$R status" "NODE_PATH=$N nohup $R serve &"
-CHK "bot-bridge" "pgrep -f bot/bridge.js" "cd $(dirname "$0")/.. && node bot/bridge.js &"
+CHK "pi-reactor" "$R status" "NODE_PATH=$N $R serve &"
+# ⚠️ 2026-08-08 修复：bot-bridge 不再手动拉起——launchd KeepAlive 已自动重启，手动拉起会导致双实例 → getUpdates Conflict → 消息丢失/错乱
+# 只告警，恢复交给 launchd（com.earendil.3c-helper.bridge 的 KeepAlive 配置）
+CHK "bot-bridge" "pgrep -f bot/bridge.js" "launchd 会自动重启（KeepAlive）；若长时间未恢复，手动: launchctl kickstart -k gui/$(id -u)/com.earendil.3c-helper.bridge"
 CHK "Chrome-9222" "curl -s --connect-timeout 2 localhost:9222/json/version | grep Browser" "启动 Chrome Canary 带 --remote-debugging-port=9222"

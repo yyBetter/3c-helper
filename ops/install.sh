@@ -27,6 +27,7 @@ write_plist() {
   </array>
   <key>EnvironmentVariables</key><dict>
     <key>NODE_PATH</key><string>$NODE_PATH</string>
+    <key>PATH</key><string>${NODE_BIN%/*}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   $( [[ -n "$interval" ]] && echo "<key>StartInterval</key><integer>$interval</integer>" )
   $( [[ -z "$interval" ]] && echo "<key>KeepAlive</key><dict><key>Crashed</key><true/><key>SuccessfulExit</key><false/></dict>" )

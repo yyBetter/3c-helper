@@ -71,6 +71,11 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 故障排查（2026-08-07 实战）
 
+- **Telegram 消息"很多都是错的"（2026-08-08 修复，D21）**：症状=任务完成却收"❌ 任务失败"、进度显示负数分钟、发"进度"收 `env: node: No such file`、消息丢失/错乱。根因与修复：
+  - ① **双 bridge 实例**：watchdog.sh 手动拉起 bridge 与 launchd KeepAlive 重复管理 → getUpdates Conflict。修复：watchdog 只告警不拉起（已改，重跑 install.sh 或手动改 watchdog.sh 均生效）。排查：`ps aux | grep bridge.js` 应恰 1 个；`/tmp/com.earendil.3c-helper.bridge-err.log` 不应有 Conflict。
+  - ② **失败误报**：run 收尾断连（provider_error/crash）但产物已落地 → bridge 误发失败。修复：checkFailedRuns 先查 current_task.json completed + session 尾部完成标志，已落地发"⚠️ 任务中断"。
+  - ③ **launchd plist 缺 PATH**：三个 plist（bridge/reactor/watchdog）只设 NODE_PATH → 进程内 exec pi-reactor 找不到 node。修复：plist 补 `PATH=<pi-node bin>:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`（install.sh 模板已同步）。
+  - ④ **agent 写错日期**：current_task.json started_at 写成未来日期 → 负数分钟。修复：bridge 钳制 elapsed<0 为 0；agent 必须用 `date` 实取时间（经验已沉淀）。
 - **任务启动崩溃 MODULE_NOT_FOUND**：pi 更新/包管理清除了依赖链接。**修复：重启 daemon 带 NODE_PATH**（不要手动 ln -s 符号链接--pi 包管理会清掉）：
   ```
   # macOS

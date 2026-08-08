@@ -220,7 +220,8 @@ export function rejectTpl(data = {}) {
 	let msg = `🔧 <b>有任务正在执行中</b>\n${DIVIDER}\n`;
 	if (data.taskType) {
 		msg += `📊 ${esc(data.taskType)}`;
-		if (data.progress != null && data.target) msg += ` <b>${data.progress}</b>/<b>${data.target}</b>`;
+		// ⚠️ 2026-08-08 修复：progress=0 时显示"进行中"，避免误导（agent 未更新 progress 时不再显示 0/N）
+		if (data.progress != null && data.target) msg += data.progress > 0 ? ` <b>${data.progress}</b>/<b>${data.target}</b>` : ` <b>进行中</b>`;
 		if (data.elapsedMin) msg += ` · ⏱ 已用 <b>${data.elapsedMin}</b> 分钟`;
 		msg += "\n";
 	} else if (data.fileStatus === "unreadable") {
@@ -244,7 +245,8 @@ export function statusQueryTpl(data) {
 	let msg = `🔧 <b>任务执行中…</b>\n${DIVIDER}\n`;
 	if (data.taskType && data.target) {
 		msg += `📊 ${esc(data.taskType)}`;
-		if (data.progress != null) msg += ` <b>${data.progress}</b>/<b>${data.target}</b>`;
+		// ⚠️ 2026-08-08 修复：progress=0 时显示"进行中"，避免误导（agent 未更新 progress 时不再显示 0/N）
+		if (data.progress != null) msg += data.progress > 0 ? ` <b>${data.progress}</b>/<b>${data.target}</b>` : ` <b>进行中</b>`;
 		msg += "\n";
 	}
 	if (data.startTime) {

@@ -205,7 +205,7 @@ function validateDecisions(ds) {
   for (const d of ds) {
     const errs = [];
     if (!d.id) errs.push('缺 id');
-    if (!d.title || String(d.title).length > 60) errs.push('标题为空/超限(' + String(d.title || '').length + ')');
+    if (!d.title || String(d.title).length > 55) errs.push('标题为空/超限(' + String(d.title || '').length + '字，需 ≤55 留余量，服务端计数偏大)');
     if (!/^\d+$/.test(String(d.price ?? ''))) errs.push('price 非数字(' + d.price + ')');
     if (!/^\d+$/.test(String(d.promo ?? ''))) errs.push('promo 非数字(' + d.promo + ')');
     if (Number(d.promo) >= Number(d.price)) errs.push('promo>=price');
@@ -253,7 +253,8 @@ async function verifyAfterSave(dec) {
 1. **拉草稿列表**：`POST /api/shopeeProduct/pageList.json`，**必须带完整参数**（form：`dxmState=draft&shopId=-1` + 分页）→ `total` + 列表（name/创建时间可对账认领范围）
 2. **⚠️ id 漂移**：pageList 返回 id 与编辑页有效 id **±1 漂移无规律**（每件不同）——**权威 id = 草稿箱页面滚动 DOM 收集每行「编辑」链接**（`a[href*="/web/shopeeSite/edit?id="]`），按标题/sourceUrl/创建时间与认领清单对账
 3. **isVip 残缺探测**：`GET edit.json?id=<DOM id>` 返回 `{code:0, data:{product:{...}}}` 即有效；只返回 isVip/无 product = 异步生成未就绪 → **导航编辑页 UI 等加载（d-page-loading 消失）触发详情生成** → 重试探测（限速 ≥1.5s，防 2005）
-4. 探测通过后才进入编辑（单件或批量四段）
+4. **⚠️ DOM 操作列懒渲染（2026-08-09 实测）**：草稿箱虚拟滚动，操作列（编辑链接）只渲染可见行（100 行仅 3 个编辑链接，滚动不触发加载）→ 改用 **±1 探测法**：对 pageList id 逐个试 id±1 调 `edit.json`，按标题片段 + shopId 匹配确认有效编辑 id（20 件约 1.5min，比 DOM 滚动收集稳）
+5. 探测通过后才进入编辑（单件或批量四段）
 
 ### 📋 标准任务描述参考（发认领编辑任务时直接套用）
 

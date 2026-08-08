@@ -40,6 +40,7 @@
 | `knowledge/defaults/editing_rules.md` | 产品默认编辑规范：价格规则 / parent SKU 规则 / 禁区 | 认领编辑时必守 |
 | `knowledge/defaults/sourcing_rules.md` | 产品默认找品规则：过滤标准 / 平台偏好 | 选品采集时必守 |
 | `knowledge/local/`（可无） | 客户本地覆盖规则，优先级最高 | 存在则必守 |
+| `knowledge/verification-checklist.md` | 回归评测清单：SOP/地图/模板改动后的分级最小链路 + 失败分类标签 | SOP/地图改动后按清单定级执行 |
 
 规则优先级（修正）：**安全边界（AGENTS.md「边界」节：不发布/不付款/凭证/隔离）最高，不可被知识库覆盖**；业务规则层：knowledge/local/*（客户本地）> knowledge/defaults/*（产品默认）> AGENTS.md 其他通用规则。知识库条目由用户提供与修订，Agent 每次任务开始读取，执行中按条目执行；执行中发现规则冲突或失效，写入修订记录并在报告中说明，不自行改规则。
 
@@ -146,6 +147,8 @@
 - ~~固定编辑规范~~ ✅ 已提供（沉淀至 `knowledge/defaults/editing_rules.md`：全字段编辑规则，2026-08-06）
 
 ## 实测验证项（链路跑通时必须验证）
+
+- **回归评测（D20，2026-08-08 起）**：SOP/page-map/template 改动后按 `knowledge/verification-checklist.md` 分级跑最小链路（L1 不跑 / L2 单环节 3 件 / L3 全链路 3 件），结果入 reports.md；失败条目写 experience.md 时必带分类标签（调错工具/参数错/上下文膨胀/页面改版/接口变更/环境故障/网关网络）
 
 - 店小秘登录态是否跨 run 持久（浏览器 profile 复用）——**第一验证项**（已通过：Canary 工作浏览器 + 复制登录态）
 - 店小秘对重复采集是否拦截——**已实测拦截**（重复链接进入采集失败 tab「跳过采集/已存在相同链接」，非真失败；52HQB 按钮显示「查看已采集数据」= 已采）→「不建台账」成立
