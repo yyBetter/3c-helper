@@ -232,7 +232,7 @@ export function rejectTpl(data = {}) {
 }
 
 /**
- * 进度查询结果
+ * 进度查询结果（v2：进度条 + 当前进展分行）
  * @param {{running:boolean, taskType?:string, progress?:number, target?:number, startTime?:string, elapsedMin?:number, recentTexts?:string[]}} data
  */
 export function statusQueryTpl(data) {
@@ -242,12 +242,16 @@ export function statusQueryTpl(data) {
 			`发指令即可开始：\n"采集 20" "更新趋势" "认领编辑 10"`
 		);
 	}
-	let msg = `🔧 <b>任务执行中…</b>\n${DIVIDER}\n`;
+	let msg = `🔧 <b>${data.taskType ? esc(data.taskType) : "任务"} · 执行中</b>\n${DIVIDER}\n`;
+	// 任务目标行 + 进度条（progress>0 显示 N/M 和 ▰▱；否则显示「进行中」）
 	if (data.taskType && data.target) {
-		msg += `📊 ${esc(data.taskType)}`;
-		// ⚠️ 2026-08-08 修复：progress=0 时显示"进行中"，避免误导（agent 未更新 progress 时不再显示 0/N）
-		if (data.progress != null) msg += data.progress > 0 ? ` <b>${data.progress}</b>/<b>${data.target}</b>` : ` <b>进行中</b>`;
-		msg += "\n";
+		const cur = Number(data.progress) || 0;
+		if (cur > 0) {
+			msg += `🎯 目标 <b>${esc(String(data.target))}</b> · ✅ 已完成 <b>${cur}</b>\n`;
+			msg += `<code>${progressBar(cur, data.target)}</code> <b>${cur}</b>/<b>${esc(String(data.target))}</b>\n`;
+		} else {
+			msg += `🎯 目标 <b>${esc(String(data.target))}</b> · 进行中\n`;
+		}
 	}
 	if (data.startTime) {
 		msg += `🟢 开始 <b>${esc(data.startTime)}</b>`;
@@ -255,10 +259,10 @@ export function statusQueryTpl(data) {
 		msg += "\n";
 	}
 	if (data.recentTexts?.length) {
-		msg += `\n📈 <b>最近进展：</b>\n`;
-		for (const t of data.recentTexts) msg += `• ${esc(t)}\n`;
+		msg += `\n📌 <b>当前进展：</b>\n`;
+		for (const t of data.recentTexts) msg += `  • ${esc(t)}\n`;
 	}
-	msg += `\n<i>（完成后自动推送报告）</i>`;
+	msg += `\n<i>每 3 分钟自动更新 · 完成后推送报告</i>`;
 	return msg;
 }
 

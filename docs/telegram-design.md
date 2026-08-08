@@ -2,6 +2,7 @@
 
 > 日期：2026-08-07 · 状态：已确认，实施中
 > 更新：2026-08-07 纳入用户反馈（开始时间 / 耗时+token / 去按钮 / 趋势来源 / 继续按钮 / 表情反应）
+> 更新：2026-08-08 Telegram 同步优化（v5）：进度内容模板化 + bridge 自动生成 + 刷屏修复
 
 ## 一、问题诊断
 
@@ -94,18 +95,26 @@ function esc(s) {
 
 ## 五、模板设计（含手机 Mockup）
 
-### 5.1 任务进度（progress 模式）
+### 5.1 任务进度（progress 模式，v5 自动生成）
 
 ```
-🔧 选品采集 · 进行中
+🔧 完整目标 · 执行中
 ━━━━━━━━━━━━━━━━
-🟢 开始 <b>15:20</b> · ⏱ 已用 <b>12</b> 分钟
-▰▰▰▰▰▰▰▱▱▱  <b>15</b>/<b>20</b>
+🎯 目标 <b>60</b> · ✅ 已完成 <b>20</b>
+▰▰▰▱▱▱▱▱▱▱  <b>20</b>/<b>60</b>
+🟢 开始 <b>15:19</b> · ⏱ 已用 <b>11</b> 分钟
 
-📌 正在回读核对店小秘
+📌 当前进展：
+  • 新增 2 个磁吸支架候选（含标题+主图）
+  • 1688 风控滑块，已转 52HQB 补足
+
+每 3 分钟自动更新 · 完成后推送报告
 ```
 
-> 用户反馈：需要有开始时间
+> v5 变更（2026-08-08）：进度消息由 **bridge 自动生成**（`statusQueryTpl` 模板 + 实时数据），不再从 session 日志尾部猜进展。
+> 数据源：Agent 每次 `progress_notify` 调用把消息落盘到 `progress-state.json` 的 `events` 事件流（最近 5 条），bridge 读最近 2 条 progress 事件作为「当前进展」。
+> 修复：bridge 自动推送原实现每 3 分钟发新消息刷屏 → 改为编辑同一条（30 分钟 TTL）。
+> 无事件流时回退 session 日志兑底。
 
 ### 5.2 选品采集报告
 
@@ -285,13 +294,14 @@ extensions/
 
 ### 6.2 修改点
 
-**`extensions/progress-notify.js`：**
+**`extensions/progress-notify.js`（v5）：**
 - import `format.js`
 - `sendMessage` / `editMessageText` 加 `parse_mode: "HTML"`
 - `mode=report` 用 `reportTemplate()` 生成 HTML
 - `mode=progress` 用 `progressTemplate()` 生成 HTML
+- **v5：每次调用把消息文本写入 `progress-state.json` 的 `events` 事件流（最近 5 条，含 ts/mode/text），新任务开始时清空旧事件**
 
-**`bot/bridge.js`：**
+**`bot/bridge.js`（v5）：**
 - import `format.js`
 - 所有 `api("sendMessage", ...)` 加 `parse_mode: "HTML"`
 - 各回复函数改用模板
@@ -300,6 +310,7 @@ extensions/
 - `getTaskBoard` → `boardTemplate()`
 - `getSystemHealth` → `healthTemplate()`
 - preflight 失败 → `alertTemplate()`
+- **v5：`getTaskStatus` 优先读事件流（`getAgentProgressEvents`），session 日志降级为兑底；`pushAutoProgress` 改为编辑同一条消息（30 分钟 TTL），修复每 3 分钟发新消息刷屏**
 
 ### 6.3 图片支持（Phase 2）
 

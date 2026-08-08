@@ -1,15 +1,15 @@
 /**
- * progress-notify — 3C Helper 进度通知扩展（v4：HTML 格式化 + 时长追踪 + 去按钮）
+ * progress-notify — 3C Helper 进度通知扩展（v5：结构化事件流 + bridge 自动生成进度）
  *
  * 给 Agent 注册 `progress_notify` 工具：
  * - mode=progress（默认）：阶段性进度，30 分钟内同一条消息滚动更新（editMessageText）
  * - mode=report：最终报告（新消息，无按钮——用户反馈按钮没意义）
  *
- * v4 变更：
- * - 所有消息加 parse_mode: "HTML"
- * - Agent 写的 Markdown 经 md2html() 转为 HTML
- * - state 追踪 startTs，报告自动附「⏱ 耗时」
- * - report 模式去掉 inline_keyboard
+ * v5 变更（Telegram 同步优化）：
+ * - 每次调用把消息文本落盘到 STATE_FILE 的 events 数组（结构化事件流，最近 5 条），
+ *   bridge 的自动进度推送读事件流生成统一模板消息，不再从 session 日志尾部猜进展
+ * - 直发行为保留：progress 关键节点（风控/异常）即时可见；report 任务结束直发
+ * - v4 内容保留：parse_mode HTML / md2html / startTs 耗时追踪 / 去按钮
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -122,19 +122,26 @@ export default function (pi) {
 				};
 			}
 
-			// ── 读取 state（含 startTs 追踪任务开始时间）──
-			let state = { messageId: null, chatId: null, ts: 0, startTs: 0 };
+			// ── 读取 state（含 startTs 追踪任务开始时间 + events 事件流）──
+			let state = { messageId: null, chatId: null, ts: 0, startTs: 0, events: [] };
 			try {
 				if (existsSync(STATE_FILE)) state = { ...state, ...JSON.parse(readFileSync(STATE_FILE, "utf8")) };
 			} catch { /* 状态文件损坏则发新消息 */ }
+			if (!Array.isArray(state.events)) state.events = [];
 
-			// 如果是新任务（state 过期或无 startTs），记录开始时间
 			const now = Date.now();
 			// ⚠️ 2026-08-07 修复：startTs=0 也视为新任务（report 结束后已清零，避免 <30min 连续任务耗时虚高）
 			const isStale = !state.messageId || state.chatId !== chatId || !state.startTs || now - (state.ts ?? 0) > TTL_MS;
 			if (isStale) {
 				state.startTs = now;
+				// v5：新任务（或 30 分钟无更新）时清空旧事件流，避免跨任务污染（bridge 误读上任务进展）
+				if (mode === "progress") state.events = [];
 			}
+
+			// ── 事件流：每次调用落盘一条结构化事件（bridge 自动进度推送的数据源）──
+			// 事件文本截断到 200 字（progress 消息本身 ≤200 字；report 长报告只留摘要供桥展示）
+			const event = { ts: now, mode, text: raw.slice(0, 200) };
+			state.events = [...state.events, event].slice(-MAX_EVENTS);
 
 			// ── report 模式：追加耗时统计 ──
 			let finalHtml = html;
@@ -163,7 +170,7 @@ export default function (pi) {
 				});
 				const j = await r.json();
 				if (j.ok) {
-					// 更新 ts 但保留 startTs
+					// 更新 ts 但保留 startTs；events 已在上方更新，一并持久化
 					try {
 						writeFileSync(
 							STATE_FILE,
@@ -198,6 +205,7 @@ export default function (pi) {
 							messageId: j.result.message_id,
 							chatId,
 							ts: now,
+							events: state.events,
 							// ⚠️ 2026-08-07 修复：report = 任务结束，startTs 清零，下次 progress 视为新任务（防耗时跨任务污染）
 							startTs: mode === "report" ? 0 : state.startTs || now,
 						}),

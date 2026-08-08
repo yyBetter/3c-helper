@@ -246,6 +246,23 @@ async function currentTaskInfo() {
 	return info;
 }
 
+// ---- 事件流读取（v5 Telegram 同步优化）----
+// Agent 每次 progress_notify 调用都会把消息落盘到 progress-state.json 的 events 数组。
+// 这里取最近 limit 条 mode=progress 的事件作为"当前进展"——比从 session 日志尾部猜文本稳定得多。
+const PROGRESS_STATE_FILE = join(HOME, ".pi-reactor", "progress-state.json");
+function getAgentProgressEvents(limit = 2) {
+	try {
+		const st = JSON.parse(readFileSync(PROGRESS_STATE_FILE, "utf8"));
+		if (!Array.isArray(st?.events)) return [];
+		return st.events
+			.filter((e) => e?.mode === "progress" && typeof e?.text === "string" && e.text.trim().length > 0)
+			.slice(-limit)
+			.map((e) => e.text.trim().slice(0, 130));
+	} catch {
+		return []; // 文件不存在/损坏/旧版无 events → 调用方走 session 日志兑底
+	}
+}
+
 async function getTaskStatus() {
 	try {
 		const { stdout } = await exec(REACTOR, ["status"]);
@@ -256,10 +273,10 @@ async function getTaskStatus() {
 		const ci = await currentTaskInfo();
 		const { taskType, progress, target, startTime, elapsedMin } = ci;
 
-		// 读最近日志获取进展文本
+		// 读最近进展：优先 Agent progress_notify 落盘的事件流（v5），无则从 session 日志兑底
 		const dir = getSessionDir();
-		let recentTexts = [];
-		if (dir) {
+		let recentTexts = getAgentProgressEvents(2);
+		if (!recentTexts.length && dir) {
 			const files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().reverse();
 			const latest = files[0];
 			if (latest) {
@@ -513,7 +530,9 @@ rotateLog("/tmp/bot-bridge.log");
 console.log(`bot bridge v2 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset} | HTML 模式`);
 
 // ---- 自动进度推送（固定间隔，用户硬需求 2026-08-07）----
-// 任务运行时每 PROGRESS_INTERVAL_MS 自动推送一条进度（同消息编辑，不刷屏）。
+// 任务运行时每 PROGRESS_INTERVAL_MS 自动推送一条进度。
+// ⚠️ v5 修复（Telegram 同步优化）：原实现只定义了 BRIDGE_STATE_FILE 却从未使用，
+// 导致每 3 分钟 sendMessage 发一条新消息刷屏。现改为编辑同一条消息（30 分钟 TTL 内滚动更新）。
 const PROGRESS_INTERVAL_MS = 3 * 60 * 1000; // 3 分钟
 const PROGRESS_TTL_MS = 30 * 60 * 1000; // 30 分钟内编辑同一条
 const BRIDGE_STATE_FILE = join(HOME, ".pi-reactor", "progress-state-bridge.json");
@@ -529,9 +548,33 @@ async function pushAutoProgress() {
 		} catch {}
 		const status = await getTaskStatus();
 		if (!status.startsWith("🔧")) return;
-		const body = status.replace(/（完成后自动推送报告）/g, "");
-		// 统一 HTML 风格 + 写入对话日志（与其它消息一致，避免“不同人在说话”）
-		await sendHtml(CHAT_ID, body);
+		const body = status;
+		// v5：优先编辑同一条消息（30 分钟 TTL），超时/无记录才发新消息
+		const now = Date.now();
+		let bridgeState = null;
+		try { bridgeState = JSON.parse(readFileSync(BRIDGE_STATE_FILE, "utf8")); } catch {}
+		const canEdit =
+			bridgeState?.messageId &&
+			bridgeState.chatId === CHAT_ID &&
+			now - (bridgeState.ts ?? 0) < PROGRESS_TTL_MS;
+		const payload = canEdit
+			? { chat_id: CHAT_ID, message_id: bridgeState.messageId, text: body, parse_mode: "HTML", disable_web_page_preview: true }
+			: { chat_id: CHAT_ID, text: body, parse_mode: "HTML", disable_web_page_preview: true };
+		const j = await api(canEdit ? "editMessageText" : "sendMessage", payload);
+		if (j.ok) {
+			logChat("🤖", body);
+			try {
+				// 编辑响应 result 也含 message_id，但稳妥起见编辑时保留原 id
+				writeFileSync(
+					BRIDGE_STATE_FILE,
+					JSON.stringify({
+						messageId: canEdit ? bridgeState.messageId : j.result?.message_id,
+						chatId: CHAT_ID,
+						ts: now,
+					}),
+				);
+			} catch {}
+		}
 	} catch (e) {
 		console.error("自动进度推送失败:", e.message);
 	}
