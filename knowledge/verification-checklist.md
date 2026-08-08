@@ -45,4 +45,4 @@
 
 ## 最近结果（滚动保留最近 10 条，旧条目并入 reports.md）
 
-（待首次回归评测填充）
+- 2026-08-08 | L2 | 本地主会话 | 改动：1688 滑块工具层 Telegram 告警（MCP 检测前置通知 + browser tool_result 保险丝 + alert 新消息 + 禁止 Agent 自动 drag） | 单环节 3/3 通过 | token：开发会话统计 | 真实 `src_search_1688` 只读搜索返回 9 个候选；Telegram 独立测试消息送达（messageId 293）；Node 自动测试覆盖自动告警、10min 去重、drag 拦截与 sendPhoto。未产生采集/草稿。

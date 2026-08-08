@@ -17,6 +17,7 @@ import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sendTelegramMessage, sendTelegramPhoto } from "../lib/telegram-notify.js";
 
 const SERVER_INFO = { name: "3c-helper", version: "0.1.0" };
 const CDP_HTTP = "http://localhost:9222";
@@ -676,7 +677,7 @@ const TOOLS = [
       "返回 items：{url(标准 detail.1688.com/offer/<id>.html), title, img(主图), price(最低档)}。" +
       "用途：找品环节第一步（趋势关键词 → 候选池）；Agent 随后用 inspect_images 眼睛筛选，再用 dxm_collect 提交。" +
       "参数 excludeIds：已采 offerId 列表（dxm_collected_ids 预取）→ 机械过滤；同主图近重复只留第一条。" +
-      "⚠️ 搜索风控：单次调用 1 页；连续换关键词间隔 ≥30s、并行 ≤2 标签（1688 滑块触发后 10min 不碰搜索，可改用详情页相关区或 52HQB）。",
+      "⚠️ 搜索风控：单次调用 1 页；连续换关键词间隔 ≥30s、并行 ≤2 标签。检测到滑块后工具会在返回 blocked=true 前自动发送 Telegram 独立告警+截图，10min 去重；禁止自动拖动，可改用详情页相关区或 52HQB。",
     inputSchema: {
       type: "object",
       properties: {
@@ -716,10 +717,54 @@ const TOOLS = [
         // 3) 风控检测（1688 搜索端点有滑块拦截，触发后 10min 冷却）
         const risk = await evaluateOn(ws, `(() => {
           const u = location.href;
-          return { url: u.slice(0, 120), punish: u.includes('punish') || u.includes('_____tmd_____'), title: document.title || '' };
+          const body = (document.body?.innerText || '').slice(0, 1200);
+          const slider = !!document.querySelector('.nc_scale, .btn_slide, #nc_1_wrapper, [class*="baxia"]');
+          const prompt = /(?:请按住|请拖动).*滑块|验证码拦截|验证失败，点击框体重试/.test(body);
+          const punish = u.includes('punish') || u.includes('_____tmd_____') || u.includes('x5secdata');
+          return { url: u.slice(0, 240), punish, slider, prompt, title: document.title || '' };
         })()`);
-        if (risk.punish) {
-          return { riskControl: true, message: '1688 搜索风控触发（验证码拦截），10 分钟内勿重试；可转 52HQB 或稍后再试' };
+        if (risk.punish || risk.slider || risk.prompt) {
+          // 先发文字告警，再尝试截图；即使截图或后续 Agent 断线，用户也已收到独立消息。
+          const alert = await sendTelegramMessage({
+            text: [
+              '🚧 需要人工处理',
+              '1688 搜索触发滑块验证。',
+              '关键词：' + keyword,
+              '请打开工作浏览器完成验证；自动拖动已禁用。',
+              '若 5 分钟内未处理，请转 52HQB 或其他可用来源继续。'
+            ].join('\\n'),
+            dedupeKey: '1688-slider',
+            cooldownMs: 10 * 60 * 1000,
+          });
+          let photo = { ok: false, sent: false, skipped: true };
+          if (alert.ok && alert.sent) {
+            try {
+              const screenshot = await cdpCall(ws, 'Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+              photo = await sendTelegramPhoto({
+                base64: screenshot.data,
+                caption: '1688 滑块验证页面 · 请在工作浏览器手动完成',
+                dedupeKey: '1688-slider-photo',
+                cooldownMs: 10 * 60 * 1000,
+              });
+            } catch (error) {
+              photo = { ok: false, sent: false, error: String(error?.message || error) };
+            }
+          }
+          return {
+            ok: false,
+            blocked: true,
+            riskControl: true,
+            reason: '1688_slider',
+            keyword,
+            action: 'manual_required_or_fallback',
+            retryAfterSeconds: 600,
+            alertSent: Boolean(alert.ok && (alert.sent || alert.deduped)),
+            alertStatus: alert.sent ? 'sent' : alert.deduped ? 'deduped' : 'failed',
+            photoSent: Boolean(photo.sent),
+            message: alert.ok
+              ? '1688 搜索风控触发（滑块验证码）；Telegram 已通知或处于去重冷却。请人工处理，或转 52HQB，10 分钟内勿自动重试。'
+              : '1688 搜索风控触发（滑块验证码）；Telegram 告警发送失败：' + String(alert.error || 'unknown') + '。请立即人工处理或转 52HQB。',
+          };
         }
         // 4) 提取 + 翻页
         let all = [];

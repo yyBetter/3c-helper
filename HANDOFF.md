@@ -26,7 +26,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - bot token / API keys：`~/.pi-reactor/credentials.json`、`~/.pi/agent/auth.json`（不写入任何文档）
 - 登录态：Canary 专用 profile（~/.chrome-agent），店小秘/52HQB/1688 已登录持久
 - **MCP：项目 `.mcp.json` 注册 3c-helper server（mcp/index.js，零凭证——登录态全靠 CDP 复用）**；pi-mcp-adapter 扩展（settings.json 已启用）；改配置/代码后 `/reload` 生效
-- 火山 volcengine-ark：**用户计划停用，不要新增依赖**
+- 火山 volcengine-ark：**已停用（2026-08-08）**——provider 已从 ~/.pi/agent/models.json 移除（备份 models.json.bak-*-pre-remove-volc）；vision-inspect 扩展已迁移到 opencode-go / minimax-m3（anthropic-messages 端点 opencode.ai/zen/go/v1/messages，x-api-key 认证，凭证走 ctx.modelRegistry.getProviderAuth），改后需 /reload 生效。不要再新增火山依赖
 
 ## 任务模型（4 类，软目标）
 
