@@ -13,7 +13,8 @@
 
 ### 环境
 
-- **MODULE_NOT_FOUND 崩溃**：pi 更新/包管理清除依赖链接。修复：`bash ops/restore-env.sh`（重装已知版本 + NODE_PATH）。绝不手动 ln -s。详见 HANDOFF.md「版本锁定」。
+- **run 判定 FAIL（provider_error/crash）≠ 工作未落地**：run #45/#48 收尾网关断连被判 provider_error，但实际产物均已落地（#45=60 件全链路仅缺最终报告；#48=记忆整理教训已写入、报告已发）；run #46 盲目 rerun 全量后早期 crash。任务判失败先回读店小秘实际状态（count.json/草稿箱）确认缺口，只补缺口；收尾核对+发报可单独轻量 run。
+- **MODULE_NOT_FOUND 崩溃**：pi 更新/包管理清除依赖链接。修复：`bash ops/restore-env.sh`（重装 pi + NODE_PATH）。preflight 自检自愈可自动处理。详见 HANDOFF.md「环境自愈机制」。
 - **opencode 网关 503**：临时故障，等待重试，不是项目问题。
 
 ### 采集
@@ -32,6 +33,10 @@
 - **草稿 id 超 JS 安全整数**：pageList.json 返回的 id 超过 2^53，JS Number 精度丢失。权威 id = 草稿箱 DOM `tr.vxe-body--row[rowid]` 属性（字符串）。禁止对 id 做算术。
 - **index.json 分页失效**：pageNo/page/pageIndex 参数全部无效，恒返回前 50 行。读全部未认领需走页面 DOM 翻页。
 - **getByProductId 参数是 collect record idStr**（333968434192xxxxx 格式），不是 52HQB 商品 ID。限速 ≥1.5s/次。
+- **pageList 只认 GET query（run #47 固化，重要）**：`GET /api/shopeeProduct/pageList.json?dxmState=draft&shopId=-1&pageNo=&pageSize=`，100 条/页可全量收齐；**响应结构 = `data.page.list`（非 data.list），`totalSize` 在 `data.page`**；POST form 方式返回空（edit-template.md 里的 POST 用法以本条为准）。
+- **草稿箱 DOM 标题列 = 来源标题**（非编辑后 A 前缀标题）→ 核对 A 前缀/ParentSKU 必须走 pageList API 读编辑后 name。
+- **pageList id 与编辑页 id ±1 漂移无规律**（pageList …37704 ↔ DOM 编辑链接 …37705）→ 按 id 精确匹配不可靠，核对用「创建时间倒序取最新 N 件 + 决策标题双向匹配」。
+- **批量保存工具响应超时 ≠ 失败**：60 件批量保存工具报超时，实际已全部落盘（回读 code=0 + verify 零差异）；遇超时先抽查回读确认，勿直接重试造成重复草稿。
 
 ### 编辑
 
