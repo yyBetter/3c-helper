@@ -1,0 +1,25 @@
+{
+  "_comment": "交付内容隐私扫描模式源（check.mjs 与测试共用）。v0.2.1 三路复验修复：不再保存任何原始敏感值——已知泄露标识只存 SHA-256 哈希（不可逆）；scanner 对版本化文件中的候选数字/token/中文串计算哈希比对。扫描不排除 tests/（测试只用合成假值）。",
+  "sha256Literals": [
+    "f46171a84f4282906d7299f6eb7957aab95fc82ecb16dfa09084d636b67f87de",
+    "17dea7805872b06744a2e12911d82512a20de2d2eb2dd96271619e53a3741d72",
+    "f1f8f0db7f19f9495c34c02b3aca8a9167064ceee84ef201fdc7cd46f589133f",
+    "a995502ee784d76fd5d5e2f45a47cddb04a189a897496592f92989c426371e44",
+    "35b2c46895518b2107c42b179ac4a34180cc165f3f57bfa40d4401a1f6290058",
+    "72bbfc63a31df2617152368003845cca905caa805292b60da5ef82b0390e0b8b",
+    "da29c191f957134c9bf689fc75dc44ad765a935215735551a23340e70c81a0f8",
+    "633130e5d269fda1c0d3e7737e66b986c5e7f5dd3c956874f0c21eaf20cac22c",
+    "b95f4faa501846c12e37dc24bd4c59863b3b0a9493ff730b5a9e6fb60331ba48",
+    "017c4c2b4746fe6b5620f39ed25a64f6017387240d0f6e387a172adf7618a880",
+    "8510ee6526f528c285d5304908629f9e1eceef076de068a05b530f4d9b297485"
+  ],
+  "forbiddenRegex": [
+    { "id": "mainland-phone", "re": "(^|[^0-9A-Za-z])1[0-9]{10}([^0-9]|$)" },
+    { "id": "tw-phone", "re": "(^|[^0-9])09[0-9]{8}([^0-9]|$)" },
+    { "id": "telegram-bot-token", "re": "[0-9]{8,10}:[A-Za-z0-9_-]{30,}" },
+    { "id": "api-key-sk", "re": "sk-[A-Za-z0-9]{20,}" },
+    { "id": "github-pat", "re": "ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}" },
+    { "id": "mac-user-path", "re": "/Users/[A-Za-z][A-Za-z0-9_.-]+" },
+    { "id": "win-user-path", "re": "C:\\\\Users\\\\[A-Za-z][A-Za-z0-9_. -]+" }
+  ]
+}

@@ -1,177 +1,65 @@
 #!/usr/bin/env node
 /**
- * 3c-helper MCP server（PoC v0.1）
+ * 3c-helper MCP server（交付版 v0.2.1）
  *
  * 作用：把已固化的店小秘操作配方封装成 MCP 工具，Agent 一次调用完成一个环节，
  * 不再每次读 SOP 文本 + 自己拼 JS。登录态复用：通过 CDP 连接工作浏览器（Canary 9222），
  * 在店小秘页面上下文执行 fetch（自动带 cookie）。
  *
  * 传输：stdio，newline-delimited JSON-RPC（MCP 标准）。
- * 工具：
- *   dxm_pool_status  只读池子计数（任务基线 / 回读对账）
- *   dxm_collect      采集提交 + 轮询 + 增量回读（写操作，1688 链接）
- *
- * 调试注意：stdout 只允许协议消息，console 输出一律走 stderr。
+ * 安全（2026-08-08 定稿）：
+ *   - 写环节（认领/编辑）前置门禁：店铺配置必须来自 config/stores.local.json（无则回退
+ *     config/stores.json 模板），且 shopIdStr 必须为数字（占位/示例配置一律拒绝，fail closed）；
+ *   - dxm_claim_and_verify 的 shopIdStr 必须属于配置中的店铺；
+ *   - dxm_edit_batch 的折扣必须与草稿实际 shopId 对应配置一致；
+ *   - 回读对账纯逻辑在 lib/mcp-verify.js（可单测），禁止误报成功。
  */
 import { createInterface } from "node:readline";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendTelegramMessage, sendTelegramPhoto } from "../lib/telegram-notify.js";
+import { storesConfigStatus, claimVerified, cleanupCleared, deltaBeforeAfter, deltaAfterBefore } from "../lib/mcp-verify.js";
+import { buildEditBatchExpression } from "../lib/edit-batch.js";
 
-const SERVER_INFO = { name: "3c-helper", version: "0.1.0" };
+const SERVER_INFO = { name: "3c-helper", version: "0.2.1" };
 const CDP_HTTP = "http://localhost:9222";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = dirname(__dirname);
 
-/**
- * 批量编辑页面配方（源自 knowledge/defaults/sops/edit-template.md「批量提交标准脚本」）。
- * String.raw：保留反斜杠/正则原样，避免模板转义坑。
- * 注入变量：SHOPS（店铺映射）、DECISIONS（决策数组）、ONLY_ID（单件重试）。
- */
-const BATCH_EDIT_JS = String.raw`
-  const SHOPS = __SHOPS_JSON__;
-  const DECISIONS = __DECISIONS_JSON__;
-  const ONLY_ID = __ONLY_ID_JSON__;
-  function textToHtml(t) {
-    const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
-    return lines.map(line => '<p>' + line.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1">$1</a>') + '</p>').join('');
-  }
-  async function makeShopeeZip(saveJson) {
-    function crc32(buf) {
-      let t = crc32.t;
-      if (!t) { t = crc32.t = new Int32Array(256);
-        for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
-      let crc = -1;
-      for (let i = 0; i < buf.length; i++) crc = t[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
-      return (crc ^ -1) >>> 0;
-    }
-    const name = 'shopeeSave.txt';
-    const nameBytes = new TextEncoder().encode(name);
-    const data = new TextEncoder().encode(JSON.stringify(saveJson));
-    const compressed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-    const crc = crc32(data), dt = 0, dd = 0x21;
-    const lfh = new Uint8Array(30 + nameBytes.length);
-    const dv = new DataView(lfh.buffer);
-    dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0, true);
-    dv.setUint16(8, 8, true); dv.setUint16(10, dt, true); dv.setUint16(12, dd, true);
-    dv.setUint32(14, crc, true); dv.setUint32(18, compressed.length, true); dv.setUint32(22, data.length, true);
-    dv.setUint16(26, nameBytes.length, true); dv.setUint16(28, 0, true);
-    lfh.set(nameBytes, 30);
-    const cdh = new Uint8Array(46 + nameBytes.length);
-    const cd = new DataView(cdh.buffer);
-    cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
-    cd.setUint16(8, 8, true); cd.setUint16(10, dt, true); cd.setUint16(12, dd, true);
-    cd.setUint32(16, crc, true); cd.setUint32(20, compressed.length, true); cd.setUint32(24, data.length, true);
-    cd.setUint16(28, nameBytes.length, true); cd.setUint16(30, 0, true); cd.setUint16(32, 0, true);
-    cd.setUint16(34, 0, true); cd.setUint16(36, 0, true); cd.setUint32(38, 0, true); cd.setUint32(42, 0, true);
-    cdh.set(nameBytes, 46);
-    const eocd = new Uint8Array(22);
-    const ed = new DataView(eocd.buffer);
-    ed.setUint32(0, 0x06054b50, true); ed.setUint16(4, 0, true); ed.setUint16(6, 0, true);
-    ed.setUint16(8, 1, true); ed.setUint16(10, 1, true);
-    ed.setUint32(12, cdh.length, true); ed.setUint32(16, lfh.length + compressed.length, true); ed.setUint16(20, 0, true);
-    const total = new Uint8Array(lfh.length + compressed.length + cdh.length + eocd.length);
-    total.set(lfh, 0); total.set(compressed, lfh.length); total.set(cdh, lfh.length + compressed.length); total.set(eocd, lfh.length + compressed.length + cdh.length);
-    return total;
-  }
-  async function saveProduct(saveJson) {
-    const zipBytes = await makeShopeeZip(saveJson);
-    const fd = new FormData();
-    fd.set('file', new Blob([zipBytes], { type: 'application/zip' }), 'shopeeSave.txt');
-    fd.set('op', '1');
-    const r = await fetch('/api/shopeeProduct/add.json', { method: 'POST', body: fd });
-    return r.json();
-  }
-  function buildSaveJson(p, dec) {
-    const vs = (p.variations || []).map(v => ({
-      id: String(v.id),
-      price: dec.price + '.00',
-      salePrice: dec.promo + '.00',
-      sourceCurrency: v.sourceCurrency || 'CNY',
-      sourcePrice: v.sourcePrice ?? 0,
-      sourcePriceUsd: v.sourcePriceUsd ?? 0,
-      sourceDiscountPrice: v.sourceDiscountPrice ?? v.sourcePrice ?? 0,
-      sourceDiscountPriceUsd: v.sourceDiscountPriceUsd ?? v.sourcePriceUsd ?? 0,
-      stock: String(v.stock ?? 580),
-      weight: String(v.weight ?? 0.2),
-      variationSku: v.variationSku || '',
-      packageLength: String(v.packageLength ?? 16),
-      packageWidth: String(v.packageWidth ?? 8),
-      packageHeight: String(v.packageHeight ?? 5),
-      gtinCode: v.gtinCode || '',
-      option1: v.option1 || '',
-      option2: v.option2 || '',
-      variationName: v.variationName || '',
-      activityStatus: v.activityStatus || 0,
-      daysToShip: String(v.daysToShip ?? 7)
-    }));
-    let attrs = [];
-    try { attrs = JSON.parse(p.attributes || '[]') || []; } catch (e) { attrs = []; }
-    let hasBrand = false;
-    attrs = attrs.map(a => {
-      if (String(a.attribute_id) === '100488') {
-        hasBrand = true;
-        return { ...a, attribute_value_list: [{ value_id: 0, original_value_name: dec.brand, display_value_name: null, value_unit: '', parent_attribute_list: null, parent_brand_list: null }] };
-      }
-      return a;
-    });
-    if (!hasBrand) {
-      attrs.push({ mandatory: true, attribute_id: 100488, original_attribute_name: 'Applicable Mobile Brand', is_mandatory: true, input_validation_type: null, format_type: null, date_format_type: null, input_type: null, attribute_unit: null, attribute_type: null, attribute_value_list: [{ value_id: 0, original_value_name: dec.brand, display_value_name: null, value_unit: '', parent_attribute_list: null, parent_brand_list: null }], mandatory_region: null, max_input_value_number: null });
-    }
-    const shop = SHOPS[String(p.shopId)];
-    const descText = shop?.desc || '';
-    const descAppend = descText ? textToHtml(descText) : '';
-    const baseDesc = p.descriptionInfoStr || '';
-    const finalDesc = !descAppend || /新品不斷|下標須知|免運/.test(baseDesc) ? baseDesc : baseDesc + descAppend;
-    return {
-      op: 1, id: dec.id, opType: 'save', shopId: String(p.shopId),
-      categoryId: dec.cat || String(p.categoryId), site: p.site || 'TW',
-      certificationInfo: p.certificationInfo || '', sourceUrl: p.sourceUrl || '', fullCid: p.fullCid || '',
-      itemSku: 'AI', descriptionType: p.descriptionType || 'extended', descriptionInfoStr: finalDesc,
-      name: dec.title, hasVariation: String(p.hasVariation ?? 1), categoryIds: p.categoryIds || '',
-      mainImage: p.mainImage || '', endTime: p.endTime || '', oldImgUrl: p.oldImgUrl || '', sizeChart: p.sizeChart || '',
-      videoThumbnail: p.videoThumbnail || '', extraImages: p.extraImages || '', videoUrl: p.videoUrl || '',
-      option1: p.option1 || '', option1Value: p.option1Value || '', option2: p.option2 || '', option2Value: p.option2Value || '',
-      variationImageUrls: p.variationImageUrls || '',
-      price: '', salePrice: '0.00', gtinCode: '', stock: '',
-      discountId: dec.disc, purchaseLimit: p.purchaseLimit ?? 0, wholesales: p.wholesales || '', minPurchaseLimit: p.minPurchaseLimit ?? 1,
-      condition: p.condition || 'NEW', daysToShip: String(p.daysToShip ?? 7),
-      weight: '0.2', packageLength: '16', packageWidth: '8', packageHeight: '5',
-      variationsStr: JSON.stringify(vs), logistics: p.logistics || '',
-      attributes: JSON.stringify(attrs), brandInfo: p.brandInfo || ''
-    };
-  }
-  async function verifyAfterSave(dec) {
-    const r = await fetch('/api/shopeeProduct/edit.json?id=' + dec.id, { credentials: 'include' }).then(r => r.json());
-    const p = r.data?.product;
-    if (!p) return { verify: 'no-product' };
-    const diffs = [];
-    if (p.name !== dec.title) diffs.push('标题:' + String(p.name || '').slice(0, 24));
-    if (p.itemSku !== 'AI') diffs.push('SKU:' + p.itemSku);
-    const v0 = p.variations?.[0];
-    if (v0 && Number(v0.price) !== Number(dec.price)) diffs.push('价格:' + v0.price);
-    if (v0 && Number(v0.salePrice) !== Number(dec.promo)) diffs.push('促销:' + v0.salePrice);
-    return { verify: diffs.length ? 'DIFF' : 'OK', diffs: diffs.slice(0, 3) };
-  }
-  async function batchSave(decisions, onlyId) {
-    const targets = onlyId ? decisions.filter(d => d.id === onlyId) : decisions;
-    const results = [];
-    for (const dec of targets) {
-      try {
-        const r = await fetch('/api/shopeeProduct/edit.json?id=' + dec.id, { credentials: 'include' }).then(r => r.json());
-        const p = r.data?.product;
-        if (!p) { results.push({ id: dec.id, err: 'no-product' }); continue; }
-        const saveJson = buildSaveJson(p, dec);
-        const res = await saveProduct(saveJson);
-        results.push({ id: dec.id, code: res.code, msg: (res.msg || '').slice(0, 60), ...(res.code === 0 ? await verifyAfterSave(dec) : {}) });
-      } catch (e) { results.push({ id: dec.id, err: String(e).slice(0, 80) }); }
-      await new Promise(r2 => setTimeout(r2, 800));
-    }
-    return results;
-  }
-  return await batchSave(DECISIONS, ONLY_ID);
-`;
+/** 店铺配置加载：优先本地实例 config/stores.local.json，无则回退仓库模板 config/stores.json。 */
+function loadStores() {
+	const localPath = join(PROJECT_ROOT, "config", "stores.local.json");
+	if (existsSync(localPath)) {
+		try {
+			return JSON.parse(readFileSync(localPath, "utf8"));
+		} catch {
+			/* 本地文件损坏则回退模板 */
+		}
+	}
+	return JSON.parse(readFileSync(join(PROJECT_ROOT, "config", "stores.json"), "utf8"));
+}
+
+/** 店铺配置门禁：缺失/占位/描述文件缺失或为空 → throw（写环节 fail closed）。 */
+function assertStoresReady() {
+	const stores = loadStores();
+	const status = storesConfigStatus(stores, {
+		fileExists: (f) => f && existsSync(join(PROJECT_ROOT, f)),
+		fileContentLength: (f) => {
+			try {
+				return readFileSync(join(PROJECT_ROOT, f), "utf8").trim().length;
+			} catch {
+				return 0;
+			}
+		},
+	});
+	if (status.status !== "ok") {
+		throw new Error(`店铺配置未就绪：${status.reason}（运行 node scripts/init.mjs 配置 config/stores.local.json）`);
+	}
+	return stores;
+}
+
+
 
 // ─────────────────── CDP 桥（连工作浏览器，复用登录态） ───────────────────
 
@@ -321,11 +209,11 @@ const TOOLS = [
   {
     name: "dxm_collect",
     description:
-      "向店小秘提交一批商品链接进行采集（写操作：会真实增加采集箱商品）。内部自动轮询直到完成（最长 2 分钟），并回读采集箱计数增量。" +
-      "返回：成功数/失败数（含前 5 条失败原因）/重复数 + 回读计数。" +
+      "向店小秘提交一批商品链接进行采集（写操作：会真实增加采集箱商品）。内部自动轮询直到完成（最长 2 分钟），并回读采集箱计数基线（写前 stat_before / 写后 stat_after / no_delta）。" +
+      "返回：成功数/失败数（含前 5 条失败原因）/重复数 + 写前写后基线对账。" +
       "适用：1688 链接（detail.1688.com/offer/<id>.html）。52HQB 不支持链接采集（必现 unsupported crawl url），勿传入。" +
       "常见失败原因：'unsupported crawl url'=链接平台不支持；'跳过采集/已存在相同链接'=重复商品（非真失败，去重拦截）。" +
-      "⚠️ 对账规则：重复链接会'成功但未增量'，判断实际新增以返回的 no 增量/成功数-重复数为准。",
+      "⚠️ 对账规则：重复链接会'成功但未增量'，判断实际新增以 no_delta（写后 no − 写前 no）为准。",
     inputSchema: {
       type: "object",
       properties: {
@@ -341,7 +229,11 @@ const TOOLS = [
       if (!Array.isArray(urls) || urls.length === 0) throw new Error("urls 不能为空");
       if (urls.length > 100) throw new Error("单批不超过 100 条，请分批调用");
       return evaluate(`(async () => {
+        const deltaAfterBefore = ${deltaAfterBefore.toString()};
         const urls = ${JSON.stringify(urls)};
+        // 0) 写前基线（crawl/count.json）
+        const q = new URLSearchParams({ pageNo:'1', pageSize:'50', state:'all', collectStatus:'CLAIM_TAB', site:'all' });
+        const c0 = await fetch('/api/crawl/count.json?' + q, { credentials:'include' }).then(r => r.json());
         const body = new URLSearchParams({ urls: urls.join('\\n'), repeatCheck: '1', oneKeyPubliush: '' });
         const res = await fetch('/api/crawl/crawl.json', {
           method:'POST', credentials:'include',
@@ -349,7 +241,7 @@ const TOOLS = [
           body
         }).then(r => r.json());
         const uuid = res.data;
-        if (!uuid) return { submitted: false, error: res.msg || '提交失败（无 uuid）', raw: res };
+        if (!uuid) return { submitted: false, error: res.msg || '提交失败（无 uuid）', raw: res, stat_before: { all: c0.data?.state?.all ?? null, no: c0.data?.state?.no ?? null } };
         let done = null;
         for (let i = 0; i < 40; i++) {
           await new Promise(r => setTimeout(r, 3000));
@@ -365,8 +257,8 @@ const TOOLS = [
           if (msg.includes('成功') && msg.includes('条')) { done = pm; break; }
           if (pm && (pm.code === 0 || pm.code === 1) && (pm.data?.bor || pm.data?.failNum !== undefined)) { done = pm; break; }
         }
-        const q = new URLSearchParams({ pageNo:'1', pageSize:'50', state:'all', collectStatus:'CLAIM_TAB', site:'all' });
-        const c = await fetch('/api/crawl/count.json?' + q, { credentials:'include' }).then(r => r.json());
+        // 5) 写后回读（基线对比）
+        const c1 = await fetch('/api/crawl/count.json?' + q, { credentials:'include' }).then(r => r.json());
         const bor = done?.data?.bor || {};
         return {
           submitted: true,
@@ -377,7 +269,9 @@ const TOOLS = [
           duplicateIds: (done?.data?.RepeatCrawlList || []).slice(0, 10).map(x => x.productId),
           msg: (done?.msg || '').replaceAll('<br/>', ' ').slice(0, 120),
           timeout: done === null,
-          stat: { all: c.data?.state?.all ?? null, no: c.data?.state?.no ?? null }
+          stat_before: { all: c0.data?.state?.all ?? null, no: c0.data?.state?.no ?? null },
+          stat_after: { all: c1.data?.state?.all ?? null, no: c1.data?.state?.no ?? null },
+          no_delta: deltaAfterBefore(c0.data?.state?.no, c1.data?.state?.no)
         };
       })()`);
     },
@@ -386,9 +280,9 @@ const TOOLS = [
     name: "dxm_claim_and_verify",
     description:
       "批量认领未认领商品到指定店铺（写操作：会真实生成站点草稿），认领后自动回读对账。" +
-      "参数 ids = 未认领商品的 collect record idStr（333968434192xxxxx 格式，从 dxm_pool_status 对应列表或页面行内「编辑」链接 id 取，不是 52HQB 商品 ID）；shopIdStr 从 config/stores.json 读（潮殼=3433948，彩家=3523298）。" +
+      "参数 ids = 未认领商品的 collect record idStr（333968434192xxxxx 格式，从 dxm_pool_status 对应列表或页面行内「编辑」链接 id 取，不是 52HQB 商品 ID）；shopIdStr 从 config/stores.local.json（无则回退 stores.json 模板）读取，且必须属于配置中的店铺（非配置内 idStr 直接拒绝）。" +
       "内部流程：读认领前 stat → batchCollectMoreShop 提交 → checkProcess 轮询 → 等 3 秒（stat 滞后坑）→ 读认领后 stat。" +
-      "⚠️ 对账规则：返回 no_delta/claimed_delta 与 ids 数量一致才算认领成功；不一致时禁止重试——先调 dxm_pool_status 或用 getByProductId 确认哪些未认领（D7 经验：凭 stat 重试会生成重复草稿）。" +
+      "⚠️ 对账规则：timeout 或 no_delta/claimed_delta 与 ids 数量不一致时返回 verified:false（禁止误报成功、禁止重试）——先调 dxm_pool_status 或用 getByProductId 确认哪些未认领（D7 经验：凭 stat 重试会生成重复草稿）。" +
       "认领即生成 Shopee 站点草稿，后续用 dxm_verify_drafts 定位。",
     inputSchema: {
       type: "object",
@@ -400,7 +294,7 @@ const TOOLS = [
         },
         shopIdStr: {
           type: "string",
-          description: "目标店铺 idStr（config/stores.json 的 shopIdStr 字段）",
+          description: "目标店铺 idStr（config/stores.local.json 的 shopIdStr 字段，无则回退 stores.json 模板）",
         },
       },
       required: ["ids", "shopIdStr"],
@@ -408,8 +302,17 @@ const TOOLS = [
     async run({ ids, shopIdStr }) {
       if (!Array.isArray(ids) || ids.length === 0) throw new Error("ids 不能为空");
       if (ids.length > 50) throw new Error("单批不超过 50 条，请分批调用");
-      if (!shopIdStr) throw new Error("shopIdStr 不能为空（从 config/stores.json 读）");
-      return evaluate(`(async () => {
+      if (!shopIdStr) throw new Error("shopIdStr 不能为空（从 config/stores.local.json 读）");
+      // 安全门禁：店铺配置必须就绪（非占位模板），且 shopIdStr 必须属于配置中的店铺
+      const stores = assertStoresReady();
+      if (!stores.some((s) => String(s.shopIdStr).trim() === String(shopIdStr).trim())) {
+        throw new Error(
+          `shopIdStr ${shopIdStr} 不属于配置中的店铺（可选：${stores.map((s) => `${s.name}=${s.shopIdStr}`).join(", ")}）`,
+        );
+      }
+      const raw = await evaluate(`(async () => {
+        const deltaBeforeAfter = ${deltaBeforeAfter.toString()};
+        const deltaAfterBefore = ${deltaAfterBefore.toString()};
         const ids = ${JSON.stringify(ids)};
         const shopIdStr = ${JSON.stringify(shopIdStr)};
         // 1) 认领前 stat
@@ -454,10 +357,19 @@ const TOOLS = [
           timeout: done === null,
           stat_before: { no: sb.no ?? null, claimed: sb.claimed ?? null, drafts: before.data?.shopeeDraftNum ?? null },
           stat_after: { no: sa.no ?? null, claimed: sa.claimed ?? null, drafts: after.data?.shopeeDraftNum ?? null },
-          no_delta: (sb.no ?? null) !== null ? (sb.no - (sa.no ?? 0)) : null,
-          claimed_delta: (sb.claimed ?? null) !== null ? ((sa.claimed ?? 0) - sb.claimed) : null
+          no_delta: deltaBeforeAfter(sb.no, sa.no),
+          claimed_delta: deltaAfterBefore(sb.claimed, sa.claimed)
         };
       })()`);
+      // 对账判定（纯逻辑，lib/mcp-verify.js）：timeout / delta 不一致 → verified:false
+      const verdict = claimVerified({
+        timeout: raw?.timeout,
+        code: raw?.code,
+        noDelta: raw?.no_delta,
+        claimedDelta: raw?.claimed_delta,
+        idsLength: ids.length,
+      });
+      return { ...raw, verified: verdict.verified, verifyNote: verdict.reason || undefined };
     },
   },
   {
@@ -520,7 +432,7 @@ const TOOLS = [
       "若失败计数为 0，返回 cleared=false 不做任何操作。",
     inputSchema: { type: "object", properties: {} },
     async run() {
-      return withDxmPage(async (ws) => {
+      const raw = await withDxmPage(async (ws) => {
         // 0) 关闭可能遮挡的弹窗（自动采集完成提示等，2026-08-08 实测：弹窗遮罩挡批量操作按钮）
         await evaluateOn(ws, `(async () => {
           const closeBtns = Array.from(document.querySelectorAll('.ant-modal button'))
@@ -585,8 +497,16 @@ const TOOLS = [
           const toast = (document.body.textContent.match(/删除成功|删除失败|成功！?/) || [''])[0];
           return { failed_after: n, toast, selected: ${JSON.stringify(selected)} };
         })()`);
-        return { cleared: true, failed_before: before.failed, ...after };
+        // 7) 返回原始事实；cleared 由 Node 端 cleanupCleared() 判定（必须点到确认且计数下降）
+        return { confirm_clicked: !!okBtn, failed_before: before.failed, ...after };
       });
+      const verdict = cleanupCleared({
+        confirmClicked: raw?.confirm_clicked,
+        failedBefore: raw?.failed_before,
+        failedAfter: raw?.failed_after,
+      });
+      if (verdict.cleared) return { ...raw, cleared: true };
+      return { ...raw, cleared: false, partial: verdict.partial === true, reason: verdict.reason || raw?.reason || '删除未确认生效' };
     },
   },
   {
@@ -1049,10 +969,10 @@ const TOOLS = [
     name: "dxm_edit_batch",
     description:
       "批量编辑草稿并保存（写操作：真实保存到 Shopee 站点草稿箱）。" +
-      "decisions 每件 = 编辑决策：{id: 草稿编辑 id（dxm_verify_drafts 返回的权威 id）, title: A 前缀标题（≤55 字）, price/promo: 标价/促销价整数, brand: 适用品牌, disc: 店铺折扣 ID（config/stores.json 的 discountId）, cat: 类目修正或 null 保持原类目}。" +
+      "decisions 每件 = 编辑决策：{id: 草稿编辑 id（dxm_verify_drafts 返回的权威 id）, title: A 前缀标题（≤55 字）, price/promo: 标价/促销价整数, brand: 适用品牌, disc: 店铺折扣 ID（config/stores.local.json 的 discountId；必须与草稿实际 shopId 对应配置一致，否则该件拒绝）, cat: 类目修正或 null 保持原类目}。" +
       "内部流程：每件读 edit.json → 直构 45 字段保存 JSON（标题/SKU=AI/价格/促销/品牌/描述追加店铺文案/折扣/库存重量补默认）→ zip deflate → POST add.json → 保存后立即回读对比（只报差异）。" +
       "先做入口校验（标题长度/价格数字/promo<price/缺品牌缺折扣 → 直接拒绝），不合法件返回 problems 不执行。" +
-      "限速 800ms/件；返回每件 {code, msg, verify: OK|DIFF, diffs}。" +
+      "限速 800ms/件；返回每件 {code, msg, verify: OK|DIFF, diffs}；回读至少覆盖类目/标题/SKU/品牌/描述/折扣/所有变种价格+促销。" +
       "⚠️ 基底必须来自目标商品自己（禁止跨商品复用保存 JSON）；变种 id 用 edit.json 原值；attributes 已兜底 null 字符串。" +
       "返回后必须再用 dxm_verify_drafts 或页面回读做整体核对（写后验证）。",
     inputSchema: {
@@ -1101,22 +1021,23 @@ const TOOLS = [
       if (problems.length) {
         return { rejected: true, problems };
       }
-      // 店铺配置注入（Node 端读 stores.json + descriptions）
-      const stores = JSON.parse(readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "config", "stores.json"), "utf8"));
+      // 店铺配置注入（Node 端读 stores.local.json 优先，无则回退 stores.json 模板；占位配置在写环节被 assertStoresReady 拦截）
+      const stores = assertStoresReady();
       const shops = {};
       for (const s of stores) {
+        // v0.2.1 加固：描述文件必须存在且非空，读取失败不得静默——编辑写环节 fail closed
         let desc = "";
         try {
-          desc = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), s.descriptionFile), "utf8").trim();
-        } catch {}
+          desc = readFileSync(join(PROJECT_ROOT, s.descriptionFile), "utf8").trim();
+        } catch (e) {
+          throw new Error(`店铺 ${s.name} 的描述文案读取失败（${s.descriptionFile}）：${String(e.message || e).slice(0, 120)}——编辑必须 fail closed`);
+        }
+        if (!desc) {
+          throw new Error(`店铺 ${s.name} 的描述文案为空（${s.descriptionFile}）——编辑必须 fail closed`);
+        }
         shops[String(s.shopIdStr)] = { name: s.name, desc, discountId: s.discountId };
       }
-      const expr = `(async () => {
-${BATCH_EDIT_JS
-        .replaceAll("__SHOPS_JSON__", JSON.stringify(shops))
-        .replaceAll("__DECISIONS_JSON__", JSON.stringify(decisions))
-        .replaceAll("__ONLY_ID_JSON__", JSON.stringify(onlyId || null))}
-      })()`;
+      const expr = buildEditBatchExpression({ shops, decisions, onlyId });
       return evaluate(expr);
     },
   },

@@ -28,16 +28,44 @@ import {
 	fmtTokens,
 	fmtTime,
 } from "./format.js";
+import {
+	SUGGESTED_BATCH,
+	DAILY_TOKEN_WARN,
+	DAILY_TOKEN_HARD,
+	TASK_RE,
+	buildTask,
+	batchHintFor,
+	isBusyFromStatus,
+	queueCountsFromStatus,
+	parseTodayTokens,
+	buildReactorInvocation,
+	saveOffsetAtomic,
+	prepareUpdateProcessing,
+	processUpdatesBatch,
+	createProcessedTracker,
+	acquireInstanceLock,
+	releaseInstanceLock,
+} from "../lib/bridge-core.js";
 
-// Windows 下不用 shell:true（cmd.exe 会按换行符拆行，多行任务文本被截断）。
-// npm bin 在 Windows 生成 .cmd 文件，直接拼后缀用 CreateProcess 调用，参数原样传递。
-const exec = (cmd, args) => {
-	if (process.platform === "win32") {
-		const cmdFile = existsSync(cmd + ".cmd") ? cmd + ".cmd" : cmd;
-		return promisify(execFile)(cmdFile, args);
+// Windows 安全执行（2026-08-08 定稿）：
+// - 绝不 execFile 直接跑 .cmd（CreateProcess 无法执行批处理；cmd.exe /c 会按换行拆行截断多行
+//   --task 并引入 shell 注入面）。
+// - reactor 统一用 process.execPath 直接运行 pi-reactor 的 JS 入口（dist/cli.js），参数数组原样
+//   传递、无 shell（buildReactorInvocation）。
+// - bash 调用无 shell 直连 bash.exe（Git Bash 由 install.ps1 加入系统 PATH）。
+const exec = (cmd, args) => promisify(execFile)(cmd, args);
+
+/** reactor CLI 跨平台调用：process.execPath + dist/cli.js（Windows 解析失败即拒绝，不回退 .cmd） */
+function reactorRun(args) {
+	const inv = buildReactorInvocation(process.platform, process.execPath, REACTOR, args);
+	if (!inv) {
+		return Promise.reject(
+			new Error("无法解析 pi-reactor JS 入口（dist/cli.js 缺失）——Windows 禁止回退 .cmd，请检查 pi install npm:pi-reactor"),
+		);
 	}
-	return promisify(execFile)(cmd, args);
-};
+	return promisify(execFile)(inv.command, inv.args, inv.shell ? { shell: true } : {});
+}
+
 const HOME = homedir();
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT = dirname(__dirname);
@@ -51,9 +79,6 @@ function logChat(direction, text) {
 		appendFileSync(CHAT_LOG, `${new Date().toISOString()} [${direction}] ${String(text).slice(0, 300).replace(/\n/g, " ")}\n`);
 	} catch {}
 }
-const SUGGESTED_BATCH = 60; // 建议批次大小（已验证上限），非硬限制
-const DAILY_TOKEN_WARN = 50_000_000;
-const DAILY_TOKEN_HARD = 100_000_000;
 
 // ---- 跨平台 session 目录探测 ----
 function getSessionDir() {
@@ -131,14 +156,14 @@ async function sendHtml(chatId, text, extra = {}) {
 	return api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 }
 
-// ---- 队列状态 ----
+// ---- 队列状态（pending + running 都算忙；status 解析失败 fail closed 视为忙）----
 async function isBusy() {
 	try {
-		const { stdout } = await exec(REACTOR, ["status"]);
-		const m = stdout.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
-		return m ? Number(m[2]) > 0 : false;
+		const { stdout } = await reactorRun(["status"]);
+		const busy = isBusyFromStatus(stdout);
+		return busy === null ? true : busy; // 无法解析（如 CLI 输出格式变更）→ 视为忙，杜绝并发任务
 	} catch {
-		return false;
+		return false; // daemon 不可达：交给 preflight 给出准确诊断
 	}
 }
 
@@ -161,9 +186,8 @@ async function preflight() {
 // ---- 今日 token 消耗 ----
 async function getTodayTokens() {
 	try {
-		const { stdout } = await exec(REACTOR, ["status"]);
-		const m = stdout.match(/(\d+)\s+tokens/);
-		return m ? Number(m[1]) : 0;
+		const { stdout } = await reactorRun(["status"]);
+		return parseTodayTokens(stdout);
 	} catch {
 		return 0;
 	}
@@ -183,7 +207,7 @@ async function getSystemHealth() {
 		chrome = "🔴 <b>不可达</b>";
 	}
 	try {
-		await exec(REACTOR, ["status"]);
+		await reactorRun(["status"]);
 	} catch {
 		reactor = "🔴 <b>不可达</b>";
 	}
@@ -203,16 +227,7 @@ async function getSystemHealth() {
 
 // ---- 触发任务 ----
 async function emitTask(taskText) {
-	await exec(REACTOR, ["emit", "--agent", "collector", "--task", taskText, "--notify", "telegram"]);
-}
-
-function buildTask(userText) {
-	return (
-		`用户通过 Telegram 发出指令：${userText}\n` +
-		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。\n` +
-		`【批次建议】单批次建议不超过 ${SUGGESTED_BATCH} 件（已验证上限）。如用户要求 N>${SUGGESTED_BATCH}，分批执行并在报告中说明进度。实际执行数按 AGENTS.md 软目标原则判断（实时查池子/可采量），不硬凑不虚报。\n` +
-		`【最终输出约束】任务结束时：完整报告必须通过 progress_notify（mode=report）推送给用户；你的最终回复（会作为任务通知再次推送到 Telegram）只写一行简短摘要（≤80 字，如「✅ 认领编辑完成 4/8，报告已推送」），不要重复报告全文，避免用户收到两条重复消息。`
-	);
+	await reactorRun(["emit", "--agent", "collector", "--task", taskText, "--notify", "telegram"]);
 }
 
 
@@ -265,9 +280,8 @@ function getAgentProgressEvents(limit = 2) {
 
 async function getTaskStatus() {
 	try {
-		const { stdout } = await exec(REACTOR, ["status"]);
-		const m = stdout.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
-		const running = m ? Number(m[2]) : 0;
+		const { stdout } = await reactorRun(["status"]);
+		const running = queueCountsFromStatus(stdout)?.running ?? 0;
 
 		// 尝试读 current_task.json 的结构化进度
 		const ci = await currentTaskInfo();
@@ -310,11 +324,11 @@ async function getTaskStatus() {
 // ---- 任务看板 ----
 async function getTaskBoard() {
 	try {
-		const { stdout: statusOut } = await exec(REACTOR, ["status"]);
-		const qm = statusOut.match(/queue\s+(\d+)\s+pending\s*·\s*(\d+)\s+running/);
-		const pending = qm ? Number(qm[1]) : 0;
-		const running = qm ? Number(qm[2]) : 0;
-		const { stdout: runsOut } = await exec(REACTOR, ["runs", "--limit", "6"]);
+		const { stdout: statusOut } = await reactorRun(["status"]);
+		const qc = queueCountsFromStatus(statusOut);
+		const pending = qc?.pending ?? 0;
+		const running = qc?.running ?? 0;
+		const { stdout: runsOut } = await reactorRun(["runs", "--limit", "6"]);
 		const lines = runsOut.trim().split("\n").filter(Boolean);
 		const parse = (l) => {
 			// 实测格式（2026-08-07）：
@@ -401,7 +415,7 @@ async function handleText(chatId, text, messageId) {
 	}
 
 	// ── 闲聊过滤（2026-08-07 用户需求）：不像任务的指令不触发任务 ──
-	const TASK_RE = /(采集|认领|编辑|趋势|清理|完整目标|上货|补货|采\d|认领\d|编辑\d|目标\s*\d|做\s*\d|来\s*\d)/i;
+	// TASK_RE 覆盖客户手册全部入口：含「今天完成 100 个」「继续」等（lib/bridge-core.js）
 	if (!TASK_RE.test(text)) {
 		await react(chatId, messageId, "🤔");
 		await sendHtml(
@@ -436,11 +450,7 @@ async function handleText(chatId, text, messageId) {
 		tokenWarning = `⚠️ 今日已消耗 <b>${fmtTokens(todayTokens)}</b>，注意控制。`;
 	}
 
-	const numMatch = text.match(/(\d+)/);
-	let batchWarning = "";
-	if (numMatch && Number(numMatch[1]) > SUGGESTED_BATCH) {
-		batchWarning = `📌 目标 <b>${esc(numMatch[1])}</b> 件，将分批执行（每批建议 ≤${SUGGESTED_BATCH} 件），完成后报告进度。`;
-	}
+	const batchWarning = batchHintFor(text);
 
 	await sendHtml(chatId, confirmTpl({ taskText: text, batchWarning, tokenWarning }));
 
@@ -466,8 +476,14 @@ async function handleCallback(chatId, callbackId, data) {
 	// 无按钮发出，无回调需要处理
 }
 
-// ---- 长轮询 ----
+// ---- 长轮询（offset 原子写 + update_id 幂等，2026-08-08 修复）----
+// 处理顺序：先推进 offset 并原子持久化（tmp+rename），再处理该 update。
+// 效果：emit 成功后即使进程崩溃，offset 已越过该 update_id，重启不会重放同一条消息（消除重放窗口）；
+// 同批重复投递由 processedTracker（内存 Set + 原子持久化 lastDone）幂等去重。代价：处理中途崩溃会丢
+// 这一条消息（at-most-once），用户重发即可，fail closed 优先保证不重复触发任务。
 const OFFSET_FILE = join(HOME, ".pi-reactor", "bot-offset.txt");
+const PROCESSED_FILE = join(HOME, ".pi-reactor", "bot-processed.json");
+const processedTracker = createProcessedTracker(PROCESSED_FILE);
 let offset = (() => {
 	try {
 		return Number(readFileSync(OFFSET_FILE, "utf8")) || 0;
@@ -488,26 +504,37 @@ async function poll() {
 			console.error(new Date().toISOString(), "getUpdates error:", j.description);
 			return;
 		}
-		for (const u of j.result || []) {
-			offset = Math.max(offset, u.update_id + 1);
-			try {
-				if (u.message?.text) {
-					await handleText(u.message.chat.id, u.message.text, u.message.message_id);
-				} else if (u.callback_query) {
-					await handleCallback(
-						u.callback_query.message?.chat?.id,
-						u.callback_query.id,
-						u.callback_query.data ?? "",
-					);
+		const batch = await processUpdatesBatch({
+			offsetFile: OFFSET_FILE,
+			updates: j.result || [],
+			currentOffset: offset,
+			seen: (id) => processedTracker.seen(id),
+			handle: async (u) => {
+				// update_id 幂等：同批重复投递 / 上次处理到一半崩溃后重启的兜底去重（seen 已在上层处理）
+				try {
+					if (u.message?.text) {
+						await handleText(u.message.chat.id, u.message.text, u.message.message_id);
+					} else if (u.callback_query) {
+						await handleCallback(
+							u.callback_query.message?.chat?.id,
+							u.callback_query.id,
+							u.callback_query.data ?? "",
+						);
+					}
+					const doneState = processedTracker.done(u.update_id);
+					if (!doneState.persisted) {
+						console.error(`[tracker] 幂等状态持久化失败（${PROCESSED_FILE}）——不谎称持久成功；重启后该 update 可能被重投（offset 已越过，正常不会）`);
+					}
+				} catch (e) {
+					console.error("处理 update 失败:", e.message);
 				}
-			} catch (e) {
-				console.error("处理 update 失败:", e.message);
-			}
-		}
-		if (j.result?.length) {
-			try {
-				writeFileSync(OFFSET_FILE, String(offset));
-			} catch {}
+			},
+		});
+		offset = batch.offset;
+		if (batch.aborted) {
+			// issue（v0.2.1 定稿）：offset 持久化失败必须中止整批，后续 update 一律不处理——
+			// 避免后一个保存成功把 offset 越过失败项导致其永久丢失；等 Telegram 重投。
+			console.error(`[offset] 原子持久化失败，中止本轮 poll（已处理 ${batch.processed} 条）：${batch.reason}`);
 		}
 	} catch (e) {
 		console.error(new Date().toISOString(), "poll error:", e.message);
@@ -528,6 +555,22 @@ rotateLog(CHAT_LOG);
 rotateLog("/tmp/bot-bridge.log");
 
 console.log(`bot bridge v2 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset} | HTML 模式`);
+
+// ---- 跨进程单实例锁（防双 bridge → getUpdates Conflict，2026-08-08 D21 事故复盘）----
+// 原子创建 + PID 存活检查 + stale 锁恢复 + 退出清理；获取失败（另一实例存活）→ 直接退出，fail closed。
+const BRIDGE_LOCK_DIR = join(HOME, ".pi-reactor", "bot-bridge.lock");
+{
+	const lock = acquireInstanceLock(BRIDGE_LOCK_DIR);
+	if (!lock.ok) {
+		console.error(`[单实例锁] ${lock.reason}——拒绝启动，请先停止已有 bridge 进程（ps aux | grep bridge.js）`);
+		process.exit(1);
+	}
+	const releaseLock = () => releaseInstanceLock(BRIDGE_LOCK_DIR, { pid: process.pid });
+	process.on("exit", releaseLock);
+	process.on("SIGINT", () => { releaseLock(); process.exit(130); });
+	process.on("SIGTERM", () => { releaseLock(); process.exit(143); });
+	console.log(`[单实例锁] 已持有（pid ${lock.pid}）`);
+}
 
 // ---- 自动进度推送（固定间隔，用户硬需求 2026-08-07）----
 // 任务运行时每 PROGRESS_INTERVAL_MS 自动推送一条进度。
@@ -595,7 +638,7 @@ function workLanded(tail) {
 
 async function checkFailedRuns() {
 	let stdout;
-	try { ({ stdout } = await exec(REACTOR, ["runs", "--limit", "5"])); } catch { return; }
+	try { ({ stdout } = await reactorRun(["runs", "--limit", "5"])); } catch { return; }
 	const lines = stdout.split("\n");
 	for (let i = 0; i < lines.length; i++) {
 		// CLI 输出格式（实测 2026-08-08）：
@@ -653,7 +696,7 @@ setInterval(async () => {
 // 启动时初始化 lastRunId，避免对旧失败发告警
 ;(async () => {
 	try {
-		const { stdout } = await exec(REACTOR, ["runs", "--limit", "3"]);
+		const { stdout } = await reactorRun(["runs", "--limit", "3"]);
 		for (const l of stdout.split("\n"))
 			if (/^(?:ok|FAIL|failed|interrupted|intr)\s+#(\d+)/.test(l))
 				lastRunId = Math.max(lastRunId, Number(l.match(/#(\d+)/)?.[1] ?? 0));

@@ -1,0 +1,14 @@
+{
+  "name": "3c-helper",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "Shopee TW 3C 配件自动化采集 Agent（交付基线 v0.2.1，零第三方 npm 依赖）",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

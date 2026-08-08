@@ -85,9 +85,10 @@ Pi Agent（现成 harness 内核）
 }
 ```
 
-**读写规则**：
-- 任务开始写、结束更新（进度可更频繁）；完成 → 归档为 reports.md 条目并清空
-- 未完成 → 保留，下次可继续；放弃永远由用户手动触发
+**读写规则**（与 AGENTS.md 一致，2026-08-08 定稿）：
+- 任务开始写、结束更新（进度可更频繁）；完成 → status 标记为 completed **保留供查看**（不删除/不清空），新任务开始时重置为新状态
+- 未完成 → 保留（progress>0），下次断点检查后续跑；放弃永远由用户手动触发
+- 写入必须原子（先写 current_task.json.tmp 再 mv 替换，防 bridge 读到半截 JSON）
 - 商品级数据不进记忆（店小秘是商品数据的事实源）
 - 经验修订（遗忘机制）：每次执行验证经验有效性，失效的标注/删除
 
@@ -126,7 +127,7 @@ Pi Agent（现成 harness 内核）
 **待确认**
 - [ ] 趋势来源清单补充（后续可能新增）
 - [x] 固定编辑规范 ✅ 已提供（全字段规则，knowledge/defaults/editing_rules.md）
-- [x] Telegram bot token ✅ 已配置（chatId 8149146398，secret 已存）
+- [x] Telegram bot token ✅ 已配置（chatId 存 ~/.pi-reactor/sinks.json，值不入库；secret 已存）
 - [x] bot 桥 ✅ 已实现（`bot/bridge.js`，CLI 方式调 reactor，含白名单/回调/反馈/进度查询）
 - [ ] 部署包与初始化向导（阶段 4）
 

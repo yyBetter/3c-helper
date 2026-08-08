@@ -22,12 +22,12 @@
 |---|---|
 | 更新趋势 | 拉取趋势来源，提炼找品方向，产出小报告（特殊关注产品 + 热点信息）推 Telegram |
 | 选品采集 N | 新增 N 个候选进店小秘"未认领"；筛后不足 → 做多少算多少，报告说明 |
-| 认领编辑 N | 从未认领区处理 N 个：**先读店铺画像 `knowledge/defaults/store_profiles.md` 匹配店铺** → 认领到匹配店铺 → 按编辑规则知识库做全字段编辑 → 保存；池子只有 X → 做 min(N, X)，报告说明 |
+| 认领编辑 N | 从未认领区处理 N 个：**先读店铺画像匹配店铺**（`knowledge/local/store_profiles.md` 本地实例优先，无则回退 `knowledge/defaults/store_profiles.md` 通用模板）→ 认领到匹配店铺 → 按编辑规则知识库做全字段编辑 → 保存；池子只有 X → 做 min(N, X)，报告说明 |
 | 完整目标 N | 先采集补足 N，再认领编辑 N；进度跨批次累计 |
 
 **软目标原则**：N 是期望值，实际执行数由 Agent 按现实判断（实时查店小秘池子与平台可采量），报告永远说明"目标 N / 实际 M / 差距原因"。不硬凑数量，不虚报完成。
 
-**单批上限（bridge 强制）**：单批次任务 ≤10 件（bot 桥硬限制，超出时只做第一批 10 件并报告剩余）；完整目标进度跨批次累计。**reactor 直发任务不受此限**（已验证 60 件/批一次完成，2026-08-08）。
+**单批上限（bot 桥触发，v0.2.1 定稿）**：bot 桥（Telegram）触发的任务，**本 run 只执行首批最多 10 件**（目标 N>10 时执行完首批即停止），报告中写明目标/首批实际/剩余件数；用户发「继续」才执行下一批。完整目标进度跨批次累计。**reactor 直发任务不受此限**（已验证 60 件/批一次完成，2026-08-08）。批次契约在 lib/bridge-core.js（SUGGESTED_BATCH=10）有测试守护。
 
 执行链路：趋势 → 找品（52HQB / 1688，粗筛：趋势匹配度、价格带、跨境可发）→ 采集 → **回读核对** → 认领 → 编辑 → 保存 → **回读核对** → 任务报告。**涉及店小秘环节（采集/认领/编辑/清理/池子状态/草稿定位）优先调 MCP 工具（见「MCP 工具」节），不重读 template 拼 JS**。编辑范围 = `knowledge/defaults/editing_rules.md` 全部字段（类目/标题/SKU/商品种类/品牌/描述/折扣/价格），以该文件为准。拼多多首版不做。
 
@@ -71,7 +71,7 @@
   3. 无上次记录 → 正常从头执行
   这是对 reactor 自动重试（retryable）的补偿——重试会从头跑，Agent 必须自己判断断点避免重复采集/认领/编辑
 - **current_task.json 原子写入（D3 修复）**：写入时先写 `current_task.json.tmp`，再用 bash `mv` 原子替换原文件，防止 bridge 读到半截 JSON 误判为无任务
-- `config/stores.json`：店铺配置（idStr/折扣ID/描述文案/关键词），由 `scripts/init.mjs` 生成，Agent 执行前读取。新增店铺不改代码，只改此文件
+- `config/stores.json`：**示例模板**（tracked，无真实标识，随 clone 分发）；**真实店铺配置写 `config/stores.local.json`**（ignored 本地实例，`scripts/init.mjs` 生成，加载优先级最高）。Agent 执行前读取；新增店铺不改代码，重跑 init.mjs 即可
 - **SOP 读写规则**：涉及平台操作的任务，执行前读 `knowledge/defaults/sops/<平台>.md`；执行中发现新的有效步骤/新坑，任务结束前写回对应文件（程序性记忆，避免每次 fresh run 重新摸索）
 
 ## 交互模型（Telegram，定稿）
@@ -105,11 +105,11 @@
 | 工具 | 环节 | 用途 | 关键参数 |
 |---|---|---|---|
 | `dxm_pool_status` | 池子状态 | 任务基线/回读对账：全部/未认领/已认领/失败/草稿计数 | 无 |
-| `dxm_collect` | 采集 | 1688 链接批量采集 + 轮询 + 增量回读（去重=成功但未增量） | `urls[]` |
-| `dxm_claim_and_verify` | 认领 | 批量认领 + 自动对账（no/claimed 增量，D7 防重试） | `ids[]`（collect record idStr）+ `shopIdStr`（stores.json） |
+| `dxm_collect` | 采集 | 1688 链接批量采集 + 轮询 + **写前/写后基线回读**（stat_before/stat_after/no_delta） | `urls[]` |
+| `dxm_claim_and_verify` | 认领 | 批量认领 + 自动对账（**timeout/delta 不一致 → verified:false**；shopIdStr 必须属于 stores.local.json 配置，否则拒绝） | `ids[]`（collect record idStr）+ `shopIdStr`（stores.local.json） |
 | `dxm_verify_drafts` | 草稿定位 | 草稿列表 + 就绪探测（⚠️ pageList id 与编辑 id ±1 漂移） | `ids[]?` / `limit` |
-| `dxm_edit_batch` | 编辑 | 批量四段保存 + 保存后逐件回读差异（内置入口校验） | `decisions[]`（LLM 按 editing_rules 决策） |
-| `dxm_cleanup_failed` | 清理 | 清空采集失败项 + 回读（自动关遮罩弹窗） | 无 |
+| `dxm_edit_batch` | 编辑 | 批量四段保存 + 保存后逐件回读差异（**回读覆盖类目/标题/SKU/品牌/描述/折扣/全部变种价格+促销**；**折扣必须与草稿实际 shopId 对应配置一致**；内置入口校验） | `decisions[]`（LLM 按 editing_rules 决策） |
+| `dxm_cleanup_failed` | 清理 | 清空采集失败项 + 回读（**必须点到确认且 failed_after 下降才返回 cleared:true**） | 无 |
 | `dxm_collected_ids` | 找品前置 | 预取已采来源 ID 池（1688 offerId + 52HQB 商品 ID，翻 5 页）——找品粗筛前必调（D19） | 无 |
 | `dxm_draft_ids` | 草稿定位 | pageList id → 权威编辑 id（±3 探测，BigInt 防精度丢失） | `ids[]` |
 | `src_search_1688` | 找品 | 1688 GBK 搜索提取候选（标准链接/标题/主图/价格 + 已采过滤 + 主图去重 + 风控检测） | `keyword` + `excludeIds[]?` |
@@ -130,7 +130,7 @@
 
 - ✅ 浏览器自动化：仅限授权来源（趋势源 / 52HQB / 1688 / 店小秘）
 - ✅ **MCP 工具（`mcp/index.js`，2026-08-08 用户授权创建）**：店小秘 6 环节工具（见「MCP 工具」节）；维护/改代码需用户确认
-- ✅ 文件读写：仅限 experience.md、experience-archive.md、reports.md、current_task.json、config/stores.json、knowledge/*（知识库只读 + 修订记录）
+- ✅ 文件读写：仅限 experience.md、experience-archive.md、reports.md、current_task.json、config/stores.local.json（本地实例；config/stores.json 模板只读）、knowledge/*（知识库只读 + 修订记录）
 - ✅ 回复汇报：任务结果发回 Telegram（最终输出）+ `progress_notify` 阶段进度消息
 - ❌ 禁止：发布/付款类操作
 - **代码与系统边界（2026-08-07 越权案例后明确）**：

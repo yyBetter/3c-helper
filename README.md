@@ -13,8 +13,11 @@
 | `采集 200 个` | 新增候选进店小秘「未认领」池 |
 | `认领 200 个` / `认领 200 编辑 200` | 认领 → 按编辑规范全字段编辑 → 保存为草稿 |
 | `今天完成 1000 个` | 完整目标：先采集补足，再认领编辑，进度跨批累计 |
+| `继续` | 断点续跑：先核对上次任务实际状态，只做剩余部分 |
 
 N 是**软目标**：实际按现实判断（实时查池子/平台可采量），报告永远说明 目标 N / 实际 M / 差距原因。
+
+> **批次契约（v0.2.1 定稿）**：bot 桥（Telegram）触发的任务，**本 run 只执行首批最多 10 件**，报告中写明剩余件数；用户发「继续」才执行下一批（AGENTS.md「单批上限」）。reactor 直发任务不受此限（已验证 60 件/批）。
 
 ## 架构 · 核心路径
 
@@ -53,7 +56,7 @@ Agent 的执行遵循「注入 → 拉取 → 执行闭环」三层模型：
 指令 "认领编辑 N"
  ├─▶ experience.md       唤起教训（接口直调首选、批量优先）
  ├─▶ editing_rules.md    编辑规范（价格/SKU/禁区）
- ├─▶ store_profiles.md   店铺画像 → 匹配（潮殼/彩家）
+ ├─▶ store_profiles.md   店铺画像 → 匹配（本地 knowledge/local/ 优先）
  ├─▶ dianxiaomi.md       认领配方：index.json 读池 → batchCollectMoreShop 认领（210ms/批）
  ├─▶ 回读：stat.no 减少 / claimed 增加 ✅
  ├─▶ edit-template.md    ⚡ 读 edit.json → 算 → 存 add.json(zip) → 回读验（401ms/件）
@@ -75,7 +78,7 @@ knowledge/
   defaults/
     editing_rules.md            编辑规范（认领编辑时必守）
     sourcing_rules.md           找品规则（选品采集时必守）
-    store_profiles.md           店铺画像（潮殼/彩家）
+    store_profiles.md           店铺画像（通用模板；客户专属在 knowledge/local/）
     descriptions/               店铺文案（编辑时追加）
     sops/                       平台操作 SOP
       dianxiaomi.md             店小秘平台 SOP（认领配方 · 采集 · 清理）
@@ -92,7 +95,7 @@ scripts/                         Windows 部署脚本
 
 | 组件 | 说明 |
 |---|---|
-| pi-reactor daemon | 任务调度，collector agent（deepseek-v4-flash，maxDuration 40min） |
+| pi-reactor daemon | 任务调度，collector agent（deepseek-v4-flash，maxDuration 2h/7200s） |
 | Telegram bot 桥 | 白名单 chatId，原样转指令，推进度/报告 |
 | 工作浏览器 Canary | 9222 端口，登录态持久（店小秘/52HQB/1688） |
 | ops/ | 运维脚本（install/preflight/watchdog）；preflight 门禁 + 日 token 熔断已生效（bridge 内置），launchd 自愈/监控未安装，脚本已就绪待启用 |
@@ -107,5 +110,15 @@ scripts/                         Windows 部署脚本
 | 成本与提速数据 | `PERFORMANCE.md` |
 | 平台怎么操作（地图+模板） | `knowledge/defaults/sops/` |
 | 历史踩坑 | `experience.md` |
+
+## 开发检查入口（交付验收）
+
+仓库统一检查（macOS / CI 均可离线运行，不依赖真实店小秘写操作）：
+
+```bash
+npm run check   # 或 node scripts/check.mjs
+```
+
+覆盖：JS/MJS 语法 · shell 语法 · JSON 解析 · 现有测试（含滑块告警）· MCP tools/list=13 · 店铺配置占位门禁 · Bridge 契约（批次/TASK_RE/Windows 调用构造）· 版本口径 · 隐私扫描 · `git diff --check`。
 
 > ⚠️ 凭证一律走 pi 凭证存储（`/reactor`），绝不写入本仓库；商品级数据不落地，店小秘是事实源。

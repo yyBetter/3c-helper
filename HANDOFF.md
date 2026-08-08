@@ -1,7 +1,50 @@
 # 交接文档（HANDOFF）
 
 > 新对话交接用：读本文件 + AGENTS.md（自动加载）+ TODO.md + ARCHITECTURE.md，即可完整接手 3C Helper 项目。
-> 最后更新：2026-08-08（晚）——当前主线：v0.2.0 交付基线（MCP 全量合并 main 并推送 + install.ps1 补 MCP 部署 + preflight Windows 分支 + 客户手册）；Windows 真机验收待执行
+> 最后更新：2026-08-08（二轮）——当前主线：**fix/delivery-preflight-blockers（交付前检查二轮修复，未 merge/commit/tag）**；版本口径 v0.2.1（首个安全升级基线）；v0.2.0 tag 保留但不作回滚目标。
+
+## 交付前检查修复（2026-08-08，分支 fix/delivery-preflight-blockers）
+
+- **Windows PS5.1**：install/update/register-services 三个脚本已去掉 `?.` 等 PS7-only 语法、加 UTF-8 BOM + 输出编码策略、`Invoke-Checked` 退出码门禁（必需依赖失败非零退出）；旧版 Node 强制升级不再短路；静态契约测试见 tests/windows-static.test.mjs
+- **Windows Bridge**：不再 execFile 直跑 `.cmd`——统一 `process.execPath` 直接运行 `pi-reactor/dist/cli.js`（无 shell 无注入，多行 --task 原样传递）；isBusy 同时查 pending+running；offset 改 tmp+rename 原子写 + update_id 幂等去重
+- **客户实例隔离（v0.2.1）**：`config/stores.json` 改为无真实标识的示例模板（tracked）；真实店铺配置写 `config/stores.local.json`（ignored 本地实例，init.mjs 生成；当前 Mac 真实配置已保留在 stores.local.json，描述文案指向 `knowledge/local/descriptions/`）；客户专属 `store_profiles.md` 与两份描述文案已移入 ignored `knowledge/local/`，tracked defaults 为通用模板；install.ps1 强制 init.mjs + 占位门禁（唯一数字 idStr/数字折扣/非空描述文案）
+- **Windows 服务安全**：服务以受限 Windows 用户运行（nssm ObjectName，密码 SecureString 输入、内存即用即清），禁止 LocalSystem，未提供密码 fail closed；daemon wrapper 带 --daily-token-cap 300000000；preflight Windows 分支真实回读 `pi-reactor status`（非仅 Get-Service）
+- **升级/回滚**：update.ps1 要求管理员、失败非零退出、关键文件含 MCP 三件套 + release-manifest、目标版本迁移检查（v0.1.0 等不含 MCP 的版本禁止升级/回滚）；生成的 start-*.ps1 放 `ops/.state/`（ignored），安装后仓库不 dirty
+- **MCP 安全/写后验证**：认领 shopIdStr 必须属于配置、编辑折扣必须与草稿 shopId 配置一致、采集写前/写后基线、编辑回读覆盖类目/标题/SKU/品牌/描述/折扣/全部变种价格、清理必须点到确认且计数下降、认领 timeout/delta 不一致 verified:false（纯逻辑在 lib/mcp-verify.js）
+- **统一检查入口**：`npm run check`（node scripts/check.mjs，离线检查：语法/shell/JSON/tests/MCP=13/配置门禁/Bridge 契约/版本口径/隐私扫描/manifest files/diff-check）+ 交付检查测试（tests/ 下全部 .test.mjs）。检查/测试项数以实际运行为准，不硬编码过时数字
+- 版本口径：MCP server version = 0.2.1 = release-manifest = package.json（v0.2.1 首个安全升级基线）
+
+## 交付前检查二轮修复（2026-08-08，同分支）
+
+- **A1**：install/register-services 的 `$svcPwd` 不再在第一个服务后清空——两个 ObjectName 都成功后 finally 统一清理；第二项失败回滚本轮两服务（静态控制流测试守护）
+- **A2**：update.ps1 / preflight.sh 检查已注册服务 StartName，LocalSystem/LocalService/NetworkService → fail closed（提示受限账户迁移）；register-services 完成后也校验 StartName
+- **A3**：服务账户仅支持当前部署用户（$env:USERNAME），不再提示输入用户名（路径/凭证错位防护）
+- **A4**：install.ps1 对 manifest 解析失败/reactor CLI 缺失 throw；bot token/chatId/secret/sink/agent/settings 失败进 configIssues → 最终“部分安装未完成”非零退出（不宣告完整安装）
+- **A5**：Start-Service 改 -ErrorAction Stop + Get-Service Running 回读（Start-ServiceChecked），不依赖 $LASTEXITCODE
+- **A6**：update.ps1 -SkipServiceRestart 放行权限检查，跳过服务重启与 daemon 回读，明确“新代码未生效”
+- **B7**：storesConfigStatus/install/init 要求至少一家、shopIdStr 唯一数字、discountId 非空数字、descriptionFile 存在且非空；mcp 描述读取失败不再静默（编辑 fail closed）；纯逻辑可测
+- **B8**：客户专属 store_profiles + 两份描述文案移入 ignored knowledge/local/（stores.local.json 已指向 local）；tracked defaults 为通用模板；52hqb.md/sourcing-page-map.md 的 手机号/offerId 已清除
+- **B9**：隐私扫描扩展到版本化集合（tracked + 未忽略 untracked），patterns 在 scripts/privacy-patterns.json（手机号/token/绝对用户路径/已知泄露标识），排除模式源与 tests/
+- **C10**：claimVerified 至少一个 delta 可用且所有可用 delta == idsLength（before/after 缺失不可用，0 不能伪造）
+- **C11**：编辑回读变种为空/缺失不得 OK（无变种验证顶层价格，缺失 fail closed）；描述非空门禁
+- **C12**：cleanupCleared 仅 failedAfter===0 → cleared:true；下降非零 → partial:true
+- **C13**：bridge 跨进程单实例锁（原子创建 + PID 存活 + stale 恢复 + 退出清理），防双 bridge
+- **C14**：批次语义统一为“本 run 只执行首批 ≤10 件，报告剩余；发继续才下一批”（buildTask/README/AGENTS/客户手册一致并有断言）
+- **D15**：版本口径统一 0.2.1（package/manifest/MCP/docs）；v0.2.0 tag 保留不重用
+- **D16**：release-manifest 写精确版本（Node 22.19.0 / pi 0.84.1 / pi-reactor 0.2.2 / pi-browser-use 0.1.7 / pi-mcp-adapter 2.21.0），install 按版本安装并校验，禁 latest
+- **D17**：升级契约= scripts/verify-upgrade.mjs（tag 存在/manifest 合法/tag==deliveryVersion/requires.files 逐项/MCP 要件）；update.ps1 默认拒绝 dirty tracked 工作区；临时 git 仓库契约测试（不做真实服务操作）；文档移除把旧 v0.2.0 当直接回滚目标的说法
+- **D18**：Node 最低版本统一 22.19.0（package engines/manifest/install 从 manifest 读）
+- **D19**：check 入口文件集合 = git ls-files --cached --others --exclude-standard（新文件也做 syntax/隐私/manifest 检查）
+
+## 三路独立复验修复（2026-08-08，同分支，版本口径仍 0.2.1）
+
+- **P0-1**：三个 ps1 的 catch 中非法 C 注释 `/* */` 全部改 PowerShell 注释（PS 5.1 无法解析）；新增静态守卫拒绝 `/*`/`*/`
+- **P0-2**：delta 方向显式化——deltaBeforeAfter(before−after) 用于 claim no；deltaAfterBefore(after−before) 用于 collect no 与 claim claimed；缺失仍 null（正增量均 +N，有集成测试）
+- **P0-3**：单实例锁加 grace 期——pid 缺失/损坏的新锁在 grace 内视为 busy（防偷锁），超 grace 才原子 rename 接管；8 进程并发抢全新锁恰 1 成功
+- **运行正确性**：描述防重按 editing_rules（完整块精确存在 或 ≥2 特征词才跳过，保存前构造与保存后验证同一规范化 lib/description.js）；bridge offset 持久化失败 fail closed（不处理/不 emit，prepareUpdateProcessing）；tracker 落盘失败如实上报 persisted:false；init.mjs 全部校验通过后才 tmp+rename 原子写入（失败保证旧文件字节不变）
+- **Windows**：update.ps1 同 tag 不再早退（继续服务重启/回读，跳过 checkout）；preflight 检测到不安全 StartName 后禁止 Start-Service、空 StartName 对已注册服务 fail closed；服务账户改 `[WindowsIdentity]::GetCurrent().Name` 完整身份；必需扩展缺失进 configIssues（服务前拦截）；install 委托短生命周期子进程 register-services.ps1 完成密码提示/注册（如实说明托管堆无法真正清零）
+- **Release/隐私**：privacy-patterns 改存 SHA-256 哈希（lib/privacy-scan.js 候选哈希比对），测试只用合成假值，scanner 不再整体跳过 tests；manifest 增加 requires.tests 与 package.json/privacy-patterns，validateManifest 要求精确必需依赖名集合；新增 scripts/verify-runtime.mjs（checkout 后重启前按目标 manifest 校验 Node+四依赖精确版本，fail closed）
+- 验证：tests 67/67 稳定；npm run check 11/11；git diff --check 干净；无 staged；本地 ignored 配置/文案字节不变
 
 ## 项目一句话
 
@@ -19,7 +62,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | **MCP server（v0.2.0 入库，2026-08-08 晚）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Canary 复用登录态）+ `lib/telegram-notify.js`（告警/截图，dedupeKey 跨进程防重）+ 项目 `.mcp.json` 注册（**相对路径 `mcp/index.js` + cwd `.`**，跨平台）；13 工具全验收通过；修改 mcp/index.js 或 .mcp.json 后需 `/reload` 生效；调用超时 120s（requestTimeoutMs）；**Windows 部署：install.ps1 2b 节装 pi-mcp-adapter + 校验 mcp/lib/.mcp.json + 配置 settings.json 的 pi-browser-use（existing/9222）**；preflight.sh 已加 Windows NSSM 服务自愈分支（禁 nohup 双 daemon） |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel=medium（用户确认保持；实测运行值 high，opencode-go 级别映射所致，接受现状不再调），扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
-| Telegram sink | chatId 8149146398 | token 存 /reactor secret |
+| Telegram sink | chatId（值存 ~/.pi-reactor/sinks.json，不入库） | token 存 /reactor secret |
 
 ## 关键配置/凭证位置
 
@@ -49,7 +92,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 - 发任务：`reactor_emit(agent=collector, task=..., notify=telegram)`
 - 查状态：reactor_status / reactor_runs；bot 桥支持用户发"任务/进度"
-- 看 Agent 动作：tail 最新 session：`ls -t ~/.pi/agent/sessions/--Users-shawn-Project-3c-helper--/`
+- 看 Agent 动作：tail 最新 session：`ls -t ~/.pi/agent/sessions/--Users-<user>-Project-3c-helper--/`
 - 页面地图：knowledge/defaults/sops/*-page-map.md
 
 ## 待办（详见 TODO.md）
@@ -97,6 +140,6 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - **thinkingLevel 配置为 medium（用户确认保持，2026-08-08）**：实测运行值 high（opencode-go 级别映射），接受现状不再调；若未来想再省决策时间可改 low 小验证
 - **1688 搜索端点风控**：并行 >3 标签会触发滑块+锁定（持续 10min+ 不恢复）；应对：限 2-3 标签/次、触发后转 52HQB 补足（见 sops/1688.md）
 - **Telegram 新增命令**：`系统`（环境健康检查）、`进度`（任务详情）、`任务`（看板）
-- **关键阈值**（硬编码于 bot/bridge.js）：MAX_BATCH=10, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（7200s）
+- **关键阈值**（硬编码于 bot/bridge.js → lib/bridge-core.js）：SUGGESTED_BATCH=10（bot 桥单批建议，AGENTS 单批上限口径一致）, DAILY_TOKEN_WARN=50M, DAILY_TOKEN_HARD=100M；maxDuration 在 reactor agent 配置（7200s）
 - **maxDuration 已从 40min 调至 2h（2026-08-07 晚）**——支撑 reactor 直发 60 件/批；日 token 熔断仅拦新任务（运行中由 maxDuration 兜底，run 22 曾 2.12 亿 token 超时为前车之鉴）
 - **启用完整运维体系**（可选）：`bash ops/install.sh`（需用户/主会话确认后执行）

@@ -40,7 +40,7 @@
 | `/api/collectRecord/getByProductId.json` | POST form | `id`（idStr） | 查认领记录 shopId（限速 1.5s/次） |
 | `/api/crawl/count.json` | GET | state/collectStatus | 计数（页面用） |
 
-店铺 idStr：潮殼=3433948 / 彩家=3523298（或从 index.json `data.accountMap.shopee[].idStr` 动态读）
+店铺 idStr：从 config/stores.local.json 读取（无则回退 stores.json 模板；不要硬编码真实 idStr 示例）；或从 index.json `data.accountMap.shopee[].idStr` 动态读
 
 ## 踩坑（2026-08-07 实战）
 

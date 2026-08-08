@@ -35,13 +35,13 @@
 
 - **socket**：pi-reactor 用 `daemon.sock`（Unix socket）——Node 22 在 Windows 自动映射 **named pipe**（Win10 1803+ 支持 AF_UNIX），预计可用，**真机必须实测**
 - **服务管理**：pi-reactor 只提供 systemd/launchd 定义 → Windows 用：
-  - **NSSM**（推荐）：`nssm install pi-reactor "node" "C:\...\pi-reactor serve"`——开机自启 + 崩溃重启 + 日志
-  - 或 **WinSW**（XML 配置的服务包装器）
-  - 或任务计划程序（schtasks，无崩溃重启，不推荐）
+  - **NSSM**（推荐）：`nssm install pi-reactor "powershell.exe" "-File <ops\.state\start-daemon.ps1>"`——开机自启 + 崩溃重启 + 日志；daemon wrapper 带每日 token cap（--daily-token-cap 300000000，与 Mac 一致）
+  - **安全（2026-08-08 定稿）**：服务以**受限 Windows 用户**运行（nssm ObjectName = `[WindowsIdentity]::GetCurrent().Name` 完整 DOMAIN\User，**v0.2.1：仅支持当前部署用户**，拒绝其他身份——wrapper/HOME/CLI 均绑定当前 profile）；**禁止默认 LocalSystem** 运行项目代码（Agent/普通用户可改代码 → 权限提升面）。密码提示/注册在**短生命周期子进程 register-services.ps1** 内完成（install.ps1 委托调用）：明文密码只短暂存在于该子进程托管堆（无法真正清零，已如实说明），注册完成后子进程立即退出，绝不落盘/落日志/写配置。未提供密码 → fail closed，不注册服务
+  - 或 **WinSW**（XML 配置的服务包装器）；或任务计划程序（schtasks，无崩溃重启，不推荐）
 
 ### 2.3 bot 桥 + 扩展（✅ 代码已跨平台化）
 
-- ✅ `bot/bridge.js`：已改为 `os.homedir()` + `path.join()`，PROJECT 从 `__dirname` 推导，session 目录动态探测+扫描兜底，`execFile` 加 `shell:true` 兼容 Windows `.cmd`
+- ✅ `bot/bridge.js`：已改为 `os.homedir()` + `path.join()`，PROJECT 从 `__dirname` 推导，session 目录动态探测+扫描兜底。**执行方式（2026-08-08 定稿）**：不再 `execFile` 直跑 `.cmd`（CreateProcess 无法执行批处理，cmd.exe /c 会按换行拆行截断多行 --task 并引入注入面）——统一用 `process.execPath` 直接运行 `pi-reactor/dist/cli.js`，参数数组原样传递（无 shell 无注入）；bash 调用无 shell 直连 bash.exe（Git Bash）
 - ✅ `extensions/progress-notify.js`：三处 `process.env.HOME` 已改为 `os.homedir()` + `path.join()`
 - ✅ `extensions/inspect-images.js`：原生已用 `os.homedir()` + `path.join()`（无需改）
 - bot 桥常驻：NSSM 注册（同 daemon）
@@ -55,8 +55,9 @@
 ### 2.5 安装脚本（install.ps1）
 
 ```powershell
-# 1. 前置检查/安装（winget）：Node 22.19+ · Git for Windows · Chrome Canary · NSSM
-# 2. npm install -g pi && pi install npm:pi-reactor
+# 1. 前置检查/安装（winget）：Node 22+ · Git for Windows · Chrome Canary · NSSM（必需依赖失败即非零退出）
+# 2. npm install -g pi && pi install npm:pi-reactor + pi-browser-use + pi-mcp-adapter
+# 2b. 校验 MCP 三件套 + release-manifest；强制 node scripts/init.mjs 配置店铺并做占位门禁
 # 3. git clone 3c-helper 项目
 # 4. 启动 Canary（调试模式 + 专用目录）
 # 5. 初始化：reactor agent/sink/secret（bot token/chatId）
@@ -68,7 +69,7 @@
 ### 2.6 其他
 
 - cron 调度：pi-reactor 内部（croner），**与系统无关** ✅ 无需适配
-- 编码：PowerShell 脚本 `chcp 65001`；文件 UTF-8；中文路径 NTFS 原生支持
+- 编码：**脚本文件以 UTF-8 BOM 保存**（PS 5.1 无 BOM 按 ANSI 解析 → 中文乱码）；运行时 `[Console]::OutputEncoding` 切 UTF-8；生成文件用 `Set-Content -Encoding UTF8`；中文路径 NTFS 原生支持
 - 凭证：`/reactor secret` 机制不变（0600 → Windows ACL）
 
 ## 3. 与 Mac 的差异对照
@@ -79,7 +80,7 @@
 | daemon 服务 | launchd | NSSM/WinSW |
 | socket | Unix socket | named pipe（实测） |
 | Canary 路径 | /Applications/... | %LOCALAPPDATA%\... |
-| 用户目录 | /Users/xx | C:\Users\xx |
+| 用户目录 | /Users/<user> | C:\Users\<user> |
 | 安装 | install.sh | install.ps1 |
 
 ## 4. 实测清单（真机验收）

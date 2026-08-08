@@ -22,6 +22,8 @@
 
 ### P0-1 · `shell: true` + 多行任务文本 -> cmd.exe 截断命令
 
+> ⚠️ **2026-08-08 交付前检查更新**：本节的修复方案（拼 `.cmd` 后缀 + execFile）已被**最终方案取代**——Node 的 execFile 无法直接执行 `.cmd`（CreateProcess 不支持批处理，会 EINVAL）。最终实现见 `bot/bridge.js` + `lib/bridge-core.js`：统一用 `process.execPath` 直接运行 `pi-reactor/dist/cli.js`，无 shell 无 `.cmd`，多行 `--task` 作为单个 argv 原样传递。本节保留作历史记录。
+
 **文件**: `bot/bridge.js`
 **行号**: L32-34（exec 定义）, L200（emitTask 调用）, L142（preflight bash 调用）
 
@@ -214,7 +216,7 @@ function findBash() {
 
 **问题**：
 
-`getSessionDir()` 用 `PROJECT.replace(/[/\\]/g, "-").replace(/:/g, "-")` 编码项目路径来匹配 session 目录名。Mac 上 `--Users-shawn-Project-3c-helper--` 是 pi 实际格式。Windows 上 `C:\Users\xxx\Project\3c-helper` 编码后为 `C--Users-xxx-Project-3c-helper`，但 **pi 在 Windows 上实际用什么编码方案未知**。
+`getSessionDir()` 用 `PROJECT.replace(/[/\\]/g, "-").replace(/:/g, "-")` 编码项目路径来匹配 session 目录名。Mac 上 `--Users-<user>-Project-3c-helper--` 是 pi 实际格式。Windows 上 `C:\Users\xxx\Project\3c-helper` 编码后为 `C--Users-xxx-Project-3c-helper`，但 **pi 在 Windows 上实际用什么编码方案未知**。
 
 如果不匹配 -> bridge.js 的状态查询、进度推送、失败诊断读不到 session 日志（有 null 兜底不崩，但功能降级）。
 
@@ -245,7 +247,7 @@ function findBash() {
 **行号**: L35
 
 ```
-NODE_PATH=/Users/shawn/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules
+NODE_PATH=<pi-node 目录，如 ~/.local/share/pi-node/node-vXX-darwin-arm64/lib/node_modules>
 ```
 
 Agent 每次任务开始读 experience.md。Windows 上遇到 MODULE_NOT_FOUND 时可能照搬这条经验。
@@ -269,7 +271,7 @@ Agent 每次任务开始读 experience.md。Windows 上遇到 MODULE_NOT_FOUND �
 
 ```
 启动："/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 ...
-NODE_PATH=/Users/shawn/.local/share/pi-node/... nohup ... &
+NODE_PATH=<pi-node 目录> nohup ... &
 ```
 
 **修复方案**：在 HANDOFF.md 的故障排查节加平台分支，或在每条 Mac 命令后加 Windows 等价命令。例如：
@@ -316,7 +318,7 @@ NODE_PATH=/Users/shawn/.local/share/pi-node/... nohup ... &
 - [ ] **P2-8**: `HANDOFF.md` Mac 命令加 Windows 等价命令
 - [ ] **P2-9**: `knowledge/defaults/sops/sourcing-template.md` python3 改为 node 方案
 - [ ] Mac 回归测试：`node bot/bridge.js` 能正常启动（不改动 Mac 分支逻辑）
-- [ ] 全局 grep 确认：`grep -rn "python3\|/tmp/\|/Users/shawn\|darwin" --include="*.js" --include="*.sh" bot/ extensions/ ops/ knowledge/` 无未标注的硬编码
+- [ ] 全局 grep 确认：`grep -rn "python3\|/tmp/\|/Users/<user>\|darwin" --include="*.js" --include="*.sh" bot/ extensions/ ops/ knowledge/` 无未标注的硬编码
 
 ---
 

@@ -50,13 +50,12 @@ const DECISIONS = [
   { id: '<草稿编辑id>', title: 'A 鉤子 Apple 蘋果 iPhone 17 Pro Max 17 Pro 手機殼', price: '279', promo: '229', brand: 'Apple', disc: '<潮壳3或彩家3 discountId>', cat: null }
   // ...其余件
 ];
-// ===== 店铺配置：从 config/stores.json 动态注入（新增店铺不改脚本，只改 stores.json）=====
-// Agent 执行前读 config/stores.json + 各 descriptionFile，构造 SHOPS 映射：
+// ===== 店铺配置：从 config/stores.local.json 动态注入（无则回退 stores.json 模板；新增店铺不改脚本）=====
+// Agent 执行前读 stores.local.json + 各 descriptionFile，构造 SHOPS 映射：
 const SHOPS = {
   // '<shopIdStr>': { name, desc: '<描述文案HTML>', discountId: '<折扣ID>' }
-  // 示例：
-  // '3433948': { name: '潮殼', desc: textToHtml('...'), discountId: '482616059375847' },
-  // '3523298': { name: '彩家', desc: textToHtml('...'), discountId: '930452572520448' },
+  // 示例（占位，勿用真实 idStr/折扣ID 硬编码）：
+  // '12345678': { name: '示例店铺A', desc: textToHtml('...'), discountId: '900000000000001' },
 };
 
 function textToHtml(t) {
@@ -243,7 +242,7 @@ async function verifyAfterSave(dec) {
 
 **脚本要点**（对应注释）：
 - 变种 id 用 edit.json 原值；`attributes="null"` 字符串已兜底（try/catch + `|| '[]'`）；适用品牌 100488 无则 push
-- `disc`：从 config/stores.json 读取，按 dec.shopId 对应的 discountId 填（Agent 执行前读 stores.json 注入 SHOPS）
+- `disc`：从 config/stores.local.json 读取（无则回退 stores.json 模板），按 dec.shopId 对应的 discountId 填（Agent 执行前读本地配置注入 SHOPS）
 - `cat`：null=保持原类目；需修正填 `100490`（手機保護周邊）
 - 调用：`await window.__batchSave(window.__DECISIONS)` 返回 `[{id, code, msg}]`；失败件用 `onlyId` 单件重试
 - 执行前若页面已有旧版 `window.__batchSave`（上次任务残留），先 `delete window.__batchSave` 再执行
@@ -272,7 +271,7 @@ async function verifyAfterSave(dec) {
 ### ① 读接口（已实证）
 
 - `GET /api/shopeeProduct/edit.json?id=<dxmProductId>`，返回 `{code:0, data:{product, arrayVariant, ...}}`
-- `data.product`：标题=`name`、ParentSKU=`itemSku`、类目=`categoryId`(如 100490)、店铺=`shopId`（与 config/stores.json 的 shopIdStr 对应）、
+- `data.product`：标题=`name`、ParentSKU=`itemSku`、类目=`categoryId`(如 100490)、店铺=`shopId`（与 config/stores.local.json 的 shopIdStr 对应）、
   站点=`site:'TW'`、描述=`descriptionInfoStr`、属性=`attributes`(JSON字符串)、品牌=`brandInfo`(JSON字符串或 null)、
   折扣=`discountId`、限购=`purchaseLimit`、变种维度=`option1/option1Value/option2/option2Value`、图片=`mainImage/extraImages`
 - `data.product.variations`：变种数组，每项含 `id/idStr/variationSku/price/salePrice/stock/weight/gtinCode/packageLength/Width/Height/option1/option2/sourcePrice(CNY货源价)`
@@ -322,7 +321,7 @@ FormData.prototype.append = function(k, v, filename) {
 - zip 必须 **deflate 压缩（method=8）**——store 模式（method=0）返回 `code:-1 保存对象转换异常`（实测踩坑）
 - zip 内 shopeeSave.txt 的 JSON 结构（45 字段，全量见下）：
   ```json
-  {"op":1,"id":"<商品id>","opType":"save","shopId":"3433948","categoryId":"100490","site":"TW",
+  {"op":1,"id":"<商品id>","opType":"save","shopId":"<config中某店铺的shopIdStr>","categoryId":"100490","site":"TW",
    "name":"<标题>","itemSku":"<ParentSKU>","attributes":"<JSON字符串：商品属性>","brandInfo":"<JSON字符串>",
    "descriptionType":"extended","descriptionInfoStr":"<描述HTML>","hasVariation":"1","categoryIds":"",
    "mainImage":"<;分隔>","extraImages":"<|分隔>","option1":"<维度1名>","option1Value":"[\"..\"]",

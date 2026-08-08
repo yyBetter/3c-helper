@@ -25,7 +25,7 @@
 
 ### 链接标准化（提交店小秘前必做）
 
-- 页面链接：`http://detail.m.1688.com/page/index.html?offerId=1055980978538&...`（移动版）
+- 页面链接：`http://detail.m.1688.com/page/index.html?offerId=<offerId>&...`（移动版）
 - 标准化：`https://detail.1688.com/offer/<offerId>.html`（与店小秘 placeholder 示例一致，实测可采集）
 - 提取时**同时取标题**（标题粗筛强制，2026-08-07 手机整机事故教训）
 
@@ -38,7 +38,7 @@
 ### 列表页
 
 - URL 直构：`https://www.52hqb.com/list/new?key=<关键词>`
-- 登录态：持久 ✅（账号 18601999390；页面显示「未登录」时刷新即可）
+- 登录态：持久 ✅（账号不写入文档；页面显示「未登录」时刷新即可）
 
 ### 数据源（最快路径，2026-08-07 实测）
 

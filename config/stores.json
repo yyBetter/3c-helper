@@ -1,16 +1,9 @@
 [
   {
-    "name": "潮殼",
-    "shopIdStr": "3433948",
-    "discountId": "482616059375847",
-    "descriptionFile": "knowledge/defaults/descriptions/潮殼.md",
-    "keywords": ["磁吸", "MagSafe", "支架", "防摔", "散热", "镂空", "军工", "科技", "磨砂", "360", "碳纤"]
-  },
-  {
-    "name": "彩家",
-    "shopIdStr": "3523298",
-    "discountId": "930452572520448",
-    "descriptionFile": "knowledge/defaults/descriptions/彩家.md",
-    "keywords": ["可爱", "花朵", "爱心", "挂绳", "珍珠", "卡通", "闪粉", "蝴蝶结", "少女", "果冻"]
+    "name": "示例店铺A",
+    "shopIdStr": "REPLACE_WITH_DXM_SHOP_ID",
+    "discountId": "REPLACE_WITH_DISCOUNT_ID",
+    "descriptionFile": "knowledge/defaults/descriptions/示例店铺.md",
+    "keywords": ["示例关键词1", "示例关键词2"]
   }
 ]

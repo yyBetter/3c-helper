@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "deliveryVersion": "0.2.1",
+  "mcp": {
+    "serverName": "3c-helper",
+    "serverVersion": "0.2.1",
+    "tools": 13
+  },
+  "requires": {
+    "node": {
+      "minVersion": "22.19.0"
+    },
+    "piExtensions": [
+      {
+        "name": "pi",
+        "version": "0.84.1",
+        "note": "npm 全局 @earendil-works/pi-coding-agent，install 按此版本安装并校验"
+      },
+      {
+        "name": "pi-reactor",
+        "version": "0.2.2",
+        "note": "必须含 dist/cli.js（bridge 以 node 直接运行该入口）"
+      },
+      {
+        "name": "@amaster.ai/pi-browser-use",
+        "version": "0.1.7",
+        "note": "collector 浏览器工具，必需"
+      },
+      {
+        "name": "pi-mcp-adapter",
+        "version": "2.21.0",
+        "note": "MCP 配置加载器，MCP 工具必需"
+      }
+    ],
+    "files": [
+      "AGENTS.md",
+      "bot/bridge.js",
+      "bot/format.js",
+      "extensions/progress-notify.js",
+      "extensions/inspect-images.js",
+      "knowledge/defaults/editing_rules.md",
+      "knowledge/defaults/sourcing_rules.md",
+      "knowledge/defaults/store_profiles.md",
+      "knowledge/defaults/descriptions/示例店铺.md",
+      "ops/preflight.sh",
+      "scripts/install.ps1",
+      "scripts/update.ps1",
+      "scripts/register-services.ps1",
+      "scripts/init.mjs",
+      "scripts/check.mjs",
+      "scripts/verify-upgrade.mjs",
+      ".mcp.json",
+      "mcp/index.js",
+      "lib/telegram-notify.js",
+      "lib/bridge-core.js",
+      "lib/mcp-verify.js",
+      "lib/edit-batch.js",
+      "lib/upgrade-verify.js",
+      "release-manifest.json",
+      "config/stores.json",
+      "package.json",
+      "scripts/privacy-patterns.json",
+      "lib/privacy-scan.js",
+      "lib/description.js",
+      "scripts/verify-runtime.mjs"
+    ],
+    "tests": [
+      "tests/bridge-contract.test.mjs",
+      "tests/edit-batch.test.mjs",
+      "tests/init-contract.test.mjs",
+      "tests/mcp-contract.test.mjs",
+      "tests/privacy-scan.test.mjs",
+      "tests/runtime-verify.test.mjs",
+      "tests/slider-alert.test.mjs",
+      "tests/upgrade-contract.test.mjs",
+      "tests/windows-static.test.mjs"
+    ]
+  }
+}

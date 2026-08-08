@@ -1,6 +1,6 @@
-# Windows 部署方案（v0.2.0 交付版，2026-08-08）
+# Windows 部署方案（v0.2.1 交付版，2026-08-08 二轮修复）
 
-> 本文档 = 部署前体检结论 + 现场执行方案 + 长期升级方案。v0.2.0 起交付基线**含 MCP 工具**（13 工具 + lib/ + .mcp.json 相对路径），Windows 上 `install.ps1` 已补 MCP 部署三件套（2b 节）。
+> 本文档 = 部署前体检结论 + 现场执行方案 + 长期升级方案。v0.2.1 起为**首个安全升级基线**（含 MCP 工具 13 个 + 交付前检查二轮修复）；旧 v0.2.0 tag 保留但**不作为可直接回滚目标**（缺本批修复，update.ps1 按契约拒绝）。
 > 配套：`WINDOWS-DESIGN.md`（架构设计）、`scripts/install.ps1`（一键安装，含 MCP 配置）、`docs/客户使用说明.md`（交付教学手册）、`scripts/update.ps1`（一键升级）。
 
 ---
@@ -13,7 +13,7 @@
 |---|---|
 | 项目零第三方 npm 依赖 | ✅ bridge.js / 两个扩展只用 `node:` 内置模块 + 本地 format.js → **新电脑部署不需要 npm install 项目依赖** |
 | bot 桥 + 扩展跨平台化 | ✅ `os.homedir()` + `path.join()`，无硬编码路径 |
-| GitHub 远程仓库 | ✅ `origin = github.com/yyBetter/3c-helper`（v0.2.0 起，88 commits，tag v0.1.0/v0.2.0）——升级通道已具备 |
+| GitHub 远程仓库 | ✅ `origin = github.com/yyBetter/3c-helper`（tag v0.1.0/v0.2.0/v0.2.1 路线）——升级通道已具备 |
 | **MCP server（v0.2.0 新增）** | ✅ `mcp/index.js` + `lib/telegram-notify.js` + `.mcp.json` 全部入库；`.mcp.json` 用相对路径（`args: ["mcp/index.js"] + cwd: "."`），依赖 agent 以项目目录为 cwd（reactor `--cwd $PROJECT_DIR` 保证）；pi-mcp-adapter 由 install.ps1 2b 节安装 |
 | .gitignore 数据隔离 | ✅ reports.md / current_task.json / knowledge/local/ / 凭证 均不入库 → **客户机 git clone 不会带业务数据**；experience.md 入库（经验随版本同步） |
 | pi 官方 Windows 支持 | ✅ 只需 bash（Git Bash），`docs/windows.md` 确认 |
@@ -26,7 +26,7 @@
 |---|---|---|
 | opencode-go API key | `~/.pi/agent/auth.json` → `{"opencode-go": {"type": "api_key", "key": ...}}` | 同结构（部署时手配，不写进脚本） |
 | Telegram bot token | `~/.pi-reactor/credentials.json` → `telegram.botToken` | `pi-reactor secret set telegram botToken`（stdin） |
-| Telegram sink chatId | `~/.pi-reactor/sinks.json` | `pi-reactor sink add telegram --kind telegram --chat-id 8149146398` |
+| Telegram sink chatId | `~/.pi-reactor/sinks.json` | `pi-reactor sink add telegram --kind telegram --chat-id <你的chatId>`（值不入库，示例用占位） |
 | 浏览器登录态 | `~/.chrome-agent/`（Canary profile） | **全新重登**（店小秘/52HQB/1688 + 店小秘助手扩展） |
 | 模型 provider（opencode-go） | pi 内置 + `~/.pi/agent/models-store.json` 自动拉取模型列表 | **只需 auth.json 的 API key**（上方第一行），无需迁移 models.json/models-store.json；真机验证 `pi` 能列出 deepseek-v4-flash 即可 |
 
@@ -39,7 +39,7 @@
 - ✅ **P0-3｜漏装 pi-browser-use**：install.ps1 已加 `pi install npm:@amaster.ai/pi-browser-use`
 - ✅ **P1-4｜Canary winget ID**：`Google.ChromeCanary` → `Google.Chrome.Canary`（web 验证）
 - ✅ **P1-5｜preflight.sh 依赖 python3**：错误分支改 `node -e` 输出 JSON（已验证输出正确）
-- ✅ **P0-6（检查时新增发现）｜NSSM LocalSystem 环境坑**：NSSM 服务默认以 LocalSystem 运行，`USERPROFILE` 指向 systemprofile——daemon/bridge wrapper 内显式设回部署用户目录，否则 node 的 `os.homedir()` 读错，daemon 与 CLI 看到不同的 `~/.pi-reactor`。两个 wrapper 均已加 `$env:USERPROFILE`/`$env:HOME` 注入
+- ✅ **P0-6（检查时新增发现）｜NSSM LocalSystem 环境坑**：NSSM 服务默认以 LocalSystem 运行，`USERPROFILE` 指向 systemprofile。**交付前检查定稿：服务不再以 LocalSystem 运行**——改为受限 Windows 用户（**v0.2.1：仅支持当前部署用户，nssm ObjectName = `[WindowsIdentity]::GetCurrent().Name` 完整身份**）。密码提示/注册由 install.ps1 委托**短生命周期子进程 register-services.ps1** 完成（明文密码只短暂存在于子进程托管堆——无法真正清零已如实说明——注册完成立即退出，不落盘不落日志）；未提供密码 → fail closed 跳过服务注册。wrapper 仍保留 USERPROFILE/HOME 注入作为跨用户防御
 - ✅ **P0-7（检查时新增发现）｜裸 `pi-reactor` 命令不在 PATH**：install.ps1 第 7 步试跑改用 `& $reactorCmd`；完成横幅补 PATH 说明
 - ✅ **新增 `scripts/update.ps1`**：一键升级（见 §3.3，部署当天直接可用）
 
@@ -47,7 +47,7 @@
 
 - ✅ **M1｜.mcp.json 硬编码 macOS 绝对路径** → 改为相对路径 `mcp/index.js` + `cwd: "."`（agent cwd=项目目录时跨平台可用；已验证 pi-mcp-adapter `defaultCwd = ctx.cwd`、spawn 按 cwd 解析 args）
 - ✅ **M2｜install.ps1 零 MCP 部署** → 新增 2b 节：装 `pi-mcp-adapter` + 校验 `mcp/index.js`/`lib/telegram-notify.js`/`.mcp.json` 存在 + 配置 `settings.json` 的 `pi-browser-use`（existing / localhost:9222，防止 agent 用自带 profile 丢登录态）
-- ✅ **M3｜stores.json 入库矛盾** → 明确策略：仓库携带默认店铺模板（潮殼/彩家）随 clone 分发；`.gitignore` 注释更新；新客户重跑 `scripts/init.mjs`；update.ps1 dirty 检查保护客户改动
+- ✅ **M3｜stores.json 入库矛盾** → 明确策略：仓库携带**无真实标识的示例模板** `config/stores.json`（tracked）随 clone 分发；**真实店铺配置写 `config/stores.local.json`**（ignored 本地实例，init.mjs 生成）；`.gitignore` 注释更新；install.ps1 强制 init.mjs + 占位门禁；update.ps1 dirty 检查保护客户改动；MCP 写工具（认领/编辑）校验 shopIdStr/discountId 必须属于本地配置（2026-08-08 交付前检查定稿）
 - ✅ **W1｜preflight.sh Windows 自愈** → Windows 分支改用 `Get-Service/Start-Service pi-reactor`（NSSM 服务），禁止 nohup 手动拉起（防双 daemon，重演 D21 双 bridge 事故）
 - ✅ **交付基线** → MCP 提交（feat/telegram-sync-optimize：13 工具 + lib/ + 滑块告警）已 fast-forward 合并 main 并推送，tag `v0.2.0`（v0.1.0 保留作历史，不含 MCP）
 
@@ -82,7 +82,9 @@ cd C:\Users\<你>\Project\3c-helper
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earendil-works/pi-coding-agent` → `pi install npm:pi-reactor` + `pi install npm:@amaster.ai/pi-browser-use` → 交互输入 bot token/chatId → 配置 collector agent → NSSM 注册 pi-reactor + 3c-helper-bot 两服务 → 提示登录。
+install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earendil-works/pi-coding-agent` → `pi install npm:pi-reactor` + `pi install npm:@amaster.ai/pi-browser-use` + `pi install npm:pi-mcp-adapter` → 校验 MCP 三件套 + release-manifest → **强制运行 `node scripts/init.mjs` 配置店铺并做占位门禁**（缺失/占位 → 拒绝进入真实任务）→ 交互输入 bot token/chatId → 配置 collector agent → NSSM 注册 pi-reactor + 3c-helper-bot 两服务（**受限用户运行，禁止 LocalSystem**；daemon 带每日 token cap）→ 提示登录。
+
+> 开发/验收检查入口（Mac 或 CI）：`npm run check`（统一检查，见 README「开发检查入口」）。
 
 > 非管理员运行也没关系：install.ps1 会跳过 NSSM，稍后用 `scripts/register-services.ps1` 补。
 
@@ -126,30 +128,34 @@ install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earend
 ```
 开发/改知识库 → 本地实测跑通 → 合并到 main → git tag v0.3.0 → git push origin main --tags
 ```
-- 版本规则：semver。v0.2.0 = 当前交付基线（含 MCP）；bug 修复 +0.0.x；功能/知识库大改 +0.x.0
+- 版本规则：semver。v0.2.1 = 当前交付基线（首个安全升级基线）；bug 修复 +0.0.x；功能/知识库大改 +0.x.0。升级/回滚目标必须通过 `scripts/verify-upgrade.mjs` 契约校验（tag==deliveryVersion + manifest 合法 + requires.files 齐 + MCP 要件）。
 - 可选（第 2 期）：GitHub Actions workflow 自动打 tag/建 Release/附 zip 包（`git push --tags` 手动打也够用）
 - **升级对象**：Windows 客户机（update.ps1）+ Mac 本机（`git pull`，现状已如此）
 
 ### 3.3 客户机一键升级 `scripts/update.ps1`（✅ 已编写，部署当天验收）
 
 ```powershell
-# 已实现逻辑：
-# 1. 检查 git 仓库存在 + 工作区改动（有未提交改动 → 警告，确认后继续）
+# 已实现逻辑（2026-08-08 交付前检查加固）：
+# 0. 权限检查：检测到已注册 NSSM 服务且非管理员 → 明确报错退出（重启服务需管理员，不假装成功）
+# 1. 检查 git 仓库存在 + 工作区改动（有未提交改动 → 默认直接拒绝升级，避免“目标 tag + 旧本地改动”混合状态）
 # 2. git fetch --tags origin
 # 3. 显示 当前版本(HEAD tag) vs 目标版本（缺省 = 最新 tag），确认
-# 4. git checkout --detach <target tag>（回滚 = -Tag 指定旧版本重跑）
-# 5. 校验关键文件存在（AGENTS.md / bot / extensions / knowledge / install.ps1）
-# 6. 重启服务：Restart-Service pi-reactor; Restart-Service 3c-helper-bot
-# 7. 回读验证：pi-reactor status + 当前版本输出
+# 3b. 目标版本迁移检查：必须含 .mcp.json/mcp/index.js/lib/telegram-notify.js/release-manifest.json，
+#     v0.1.0 等不含 MCP 的版本禁止作为升级/回滚目标
+# 4. git checkout --detach <target tag>（回滚 = -Tag 指定通过契约校验的同系列旧版本重跑；首个安全基线 0.2.1，旧 v0.2.0 不直接回滚）
+# 5. 校验关键文件存在（AGENTS/bot/extensions/knowledge/install.ps1 + MCP 三件套 + release-manifest）
+# 6. 重启服务（失败 → 标记失败并最终非零退出）：Restart-Service pi-reactor; Restart-Service 3c-helper-bot
+# 7. 回读验证：真实 pi-reactor status 含「daemon running」（重试最长 60s，非仅 Get-Service）；失败非零退出
 ```
-- **不动的部分**：`~/.pi-reactor/`（凭证/sink/agent 配置）、`~/.pi/agent/auth.json`、`~/.chrome-agent/`（登录态）——升级零影响
+- **不动的部分**：`~/.pi-reactor/`（凭证/sink/agent 配置）、`~/.pi/agent/auth.json`、`~/.chrome-agent/`（登录态）、`config/stores.local.json`（店铺配置）——升级零影响
+- **服务安全**：服务以受限 Windows 用户运行（v0.2.1 仅支持当前部署用户；install/register 时提供其密码），**禁止 LocalSystem** 运行项目代码；update.ps1/preflight.sh 检查 StartName，LocalSystem/LocalService/NetworkService → fail closed；daemon wrapper 带每日 token cap（300M）
 - 可加 Telegram 通知：升级完成后 bot 推一条「已升级到 vX.Y.Z」
 
 ### 3.4 进阶选项（说明清楚，**第 1 期不做**）
 
 | 方案 | 做法 | 评价 |
 |---|---|---|
-| pi package 化 | 项目根加 package.json 声明 pi 资源 → 客户机 `pi install git:github.com/yyBetter/3c-helper@v0.1.0`，升级 `pi update` | 优雅但会改 Mac 现有扩展路径引用（agents.json 绝对路径）→ 有回归风险，单租户场景收益低 |
+| pi package 化 | 项目根加 package.json 声明 pi 资源 → 客户机 `pi install git:github.com/yyBetter/3c-helper@v0.2.1`，升级 `pi update` | 优雅但会改 Mac 现有扩展路径引用（agents.json 绝对路径）→ 有回归风险，单租户场景收益低 |
 | npm 私有包 | 发 `3c-helper` 到私有 registry | 多客户批量交付时才值得；现在过度设计 |
 | Release zip 包 | GitHub Release 附项目 zip，客户机解压替换 | 无版本比对/无 git 历史，**不如 git** |
 
@@ -161,7 +167,7 @@ install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earend
 
 - [x] install.ps1 / register-services.ps1 全部 bug 修复（§1.3 七个，含检查新增两项）
 - [x] update.ps1 已编写
-- [x] `git tag v0.2.0` + push（MCP 全量基线，2026-08-08 晚）
+- [x] `git tag v0.2.0` + push（MCP 全量基线，2026-08-08 晚）；**v0.2.1 二轮修复待打 tag（本分支不 commit/tag）**
 - [x] install.ps1 MCP 部署三件套 + preflight Windows 分支 + 客户手册（§1.3b）
 - [ ] opencode-go key、bot token 备好（密码管理器）
 - [ ] GitHub 凭证方案（PAT 或 SSH key）确认

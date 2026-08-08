@@ -4,10 +4,12 @@ experience-archive.md
 current_task.json
 
 # ===== 客户配置（店铺信息）=====
-# config/stores.json：v0.2.0 起仓库携带默认模板（潮殼/彩家）随 clone 分发；
-# 客户实例修改后不入库（本规则继续忽略改动），update.ps1 会检测本地改动并警告/保护。
-# 新客户部署：重跑 scripts/init.mjs 或手工修改 config/stores.json 覆盖默认值。
-config/stores.json
+# config/stores.json：仓库内为无真实标识的示例模板（tracked），随 clone 分发。
+# config/stores.local.json：客户实例真实店铺配置（本机生成，ignored，绝不入库）。
+#   - 现有/当前工作机的真实配置请放 stores.local.json（可用 cp 保留：cp config/stores.json config/stores.local.json）
+#   - 新客户部署：运行 `node scripts/init.mjs`（写入 stores.local.json）或手工复制模板并替换值
+# 加载优先级：stores.local.json 存在则用之；否则回退 stores.json 模板（此时写环节必须被 placeholder 门禁拦截）。
+config/stores.local.json
 *.token
 *secret*
 .env

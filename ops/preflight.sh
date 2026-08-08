@@ -31,17 +31,53 @@ reactor_ok=false
 if [ "$IS_WINDOWS" = true ]; then
   # Windows：daemon 由 NSSM 服务管理。只重启服务，禁止手动 nohup 拉起
   # （会与 NSSM 双 daemon 竞争，重演双 bridge getUpdates Conflict 事故）。
+  # ⚠️ 服务 Running 只是 Windows 服务层状态——必须再真实回读 pi-reactor status（daemon 本体可达），
+  #    仅 Get-Service 通过不算数（服务已启动但 daemon 崩溃/配置错误时 Get-Service 仍显示 Running）。
+  verify_real_status() {
+    for _i in 1 2 3 4 5 6; do
+      if "$REACTOR" status 2>/dev/null | grep -q "daemon  running"; then return 0; fi
+      sleep 5
+    done
+    return 1
+  }
+  # 安全：已注册服务的 StartName 必须是受限账户（禁止 LocalSystem/LocalService/NetworkService，A2）。
+  # v0.2.1 三路复验修复（issue 8）：两个服务都检查；检测到不安全账户后禁止随后的 Start-Service；
+  # 已注册服务但 StartName 查询为空/失败 → fail closed（无法验证安全）。
+  unsafe_start_name=false
+  for svc_name in pi-reactor 3c-helper-bot; do
+    svc_status=$(powershell.exe -NoProfile -Command "(Get-Service $svc_name -ErrorAction SilentlyContinue).Status" 2>/dev/null | tr -d '\r\n')
+    if [ -z "$svc_status" ]; then
+      continue  # 服务未注册，无需检查
+    fi
+    start_name=$(powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Service -Filter \"Name='$svc_name'\" -ErrorAction SilentlyContinue).StartName" 2>/dev/null | tr -d '\r\n')
+    if [ -z "$start_name" ]; then
+      errors+=("$svc_name 已注册但 StartName 查询为空/失败——无法验证服务账户安全，fail closed")
+      unsafe_start_name=true
+      continue
+    fi
+    if echo "$start_name" | grep -qiE 'LocalSystem|LocalService|NetworkService'; then
+      errors+=("$svc_name 服务以 $start_name 运行——违反安全策略，请先以管理员运行 scripts/register-services.ps1 完成受限账户迁移")
+      unsafe_start_name=true
+    fi
+  done
   svc=$(powershell.exe -NoProfile -Command "(Get-Service pi-reactor -ErrorAction SilentlyContinue).Status" 2>/dev/null | tr -d '\r\n')
-  if [ "$svc" = "Running" ]; then
-    reactor_ok=true
+  if [ "$unsafe_start_name" = true ]; then
+    # 检测到系统账户/无法验证的服务：禁止随后 Start-Service（避免把不安全的服务拉起）
+    errors+=("检测到不安全服务账户——不尝试启动服务，请先完成受限账户迁移（scripts/register-services.ps1）")
+  elif [ "$svc" = "Running" ]; then
+    if verify_real_status; then
+      reactor_ok=true
+    else
+      errors+=("pi-reactor 服务 Running 但 daemon 状态回读失败（logs\\daemon-stderr.log）——请以管理员检查服务/日志")
+    fi
   else
     powershell.exe -NoProfile -Command "Start-Service pi-reactor -ErrorAction Stop" >/dev/null 2>&1
     sleep 3
     svc=$(powershell.exe -NoProfile -Command "(Get-Service pi-reactor -ErrorAction SilentlyContinue).Status" 2>/dev/null | tr -d '\r\n')
-    if [ "$svc" = "Running" ]; then
+    if [ "$svc" = "Running" ] && verify_real_status; then
       reactor_ok=true
     else
-      errors+=("pi-reactor NSSM 服务不可用（Get-Service pi-reactor 检查；日志见项目目录 logs\\daemon-stderr.log）")
+      errors+=("pi-reactor NSSM 服务不可用或 daemon 状态回读失败（Get-Service + pi-reactor status 检查；日志见项目目录 logs\\daemon-stderr.log）")
     fi
   fi
 elif "$REACTOR" status >/dev/null 2>&1; then
