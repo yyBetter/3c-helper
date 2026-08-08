@@ -3,7 +3,8 @@ reports.md
 experience-archive.md
 current_task.json
 
-# ===== 凭证与密钥（双保险：凭证本就不在项目目录）=====
+# ===== 客户配置（店铺信息，init.mjs 生成，每实例不同）=====
+config/stores.json
 *.token
 *secret*
 .env

@@ -219,10 +219,13 @@ function buildTask(userText) {
 
 // ---- 任务状态查询 ----
 // 读 current_task.json 提取当前任务信息（类型/进度/目标/耗时），供状态查询与忙时拒绝复用
+// D3 修复：加 fileStatus 字段（running/completed/unreadable/missing），防止读到半截 JSON 时误判为"无任务"
 async function currentTaskInfo() {
-	const info = { taskType: null, progress: null, target: null, startTime: null, elapsedMin: null };
+	const info = { taskType: null, progress: null, target: null, startTime: null, elapsedMin: null, fileStatus: "missing" };
 	try {
-		const ct = JSON.parse(readFileSync(join(PROJECT, "current_task.json"), "utf8"));
+		const raw = readFileSync(join(PROJECT, "current_task.json"), "utf8");
+		const ct = JSON.parse(raw);
+		info.fileStatus = ct?.status === "running" ? "running" : "completed";
 		if (ct?.type && ct?.status === "running") {
 			const nameMap = { trend_update: "更新趋势", collect: "选品采集", claim_edit: "认领编辑", claim_edit_verify: "认领编辑", full_goal: "完整目标", sourcing: "选品采集" };
 			info.taskType = nameMap[ct.type] ?? ct.type;
@@ -234,7 +237,10 @@ async function currentTaskInfo() {
 				info.elapsedMin = Math.round((Date.now() - new Date(ct.started_at).getTime()) / 60000);
 			}
 		}
-	} catch {}
+	} catch {
+		// JSON 解析失败 = 文件可能正在写入（半截），标记为 unreadable 而非"无任务"
+		info.fileStatus = "unreadable";
+	}
 	return info;
 }
 
@@ -346,9 +352,13 @@ async function handleText(chatId, text, messageId) {
 	}
 
 	// ── 忙时拒绝（带当前任务信息 + 查询引导）──
-	if (await isBusy()) {
+	// D3 修复：双居判断 -- isBusy() 主判 + current_task.json 安全网
+	// isBusy() 查 reactor 队列；current_task.json 覆盖 emit gap（任务已提交但 reactor 还没开始跑）和文件竞态（读到半截 JSON）
+	const ci = await currentTaskInfo();
+	const busy = await isBusy();
+	if (busy || ci.fileStatus === "running" || ci.fileStatus === "unreadable") {
 		await react(chatId, messageId, "🤷");
-		await sendHtml(chatId, rejectTpl(await currentTaskInfo()));
+		await sendHtml(chatId, rejectTpl(ci));
 		return;
 	}
 

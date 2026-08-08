@@ -46,13 +46,13 @@
 2. **批量认领**：`POST /api/crawl/batchCollectMoreShop.json`，**Content-Type: application/x-www-form-urlencoded**：
    ```
    repetition=0&ids=<idStr1,idStr2,...>&obj=<urlencoded JSON>&isNew=2
-   obj = {"shopee":"<店铺idStr>"}   # 店铺idStr：潮殼=3433948 彩家=3523298（accountMap 可查）
+   obj = {"shopee":"<店铺idStr>"}   # 店铺idStr：从 config/stores.json 读取（示例：潮殼=3433948 彩家=3523298）
    ```
    → `{code:0, data:{uuid}}`（如 `PRODUCT:CRAWL_BATCH_COLLECT:2425:485988`）
    - **ids 逗号拼接 = 天然多件批量**（一次 6+ 件实测成功）；多店铺分多次调用（每店一批）
    - `repetition=1` = 已认领至相同店铺不再认领（UI 勾选框）；`isNew=2` 固定
 3. **轮询进度**：`POST /api/checkProcess.json` form `{uuid}` → `code===0` 即完成（秒级）
-4. **回读核对**（强制）：`POST /api/crawl/index.json` `{state:"no"}` → `data.stat.no` 减少 / `data.stat.claimed` 增加 / `data.shopeeDraftNum` 增加（认领即生成站点草稿）；逐件核可用 `POST /api/collectRecord/getByProductId.json` form `{id:<idStr>}` → `data[0].shopId`（3433948=潮殼 3523298=彩家），**需间隔 ≥1.5s 限速（快查报 2005 系统繁忙）**
+4. **回读核对**（强制）：`POST /api/crawl/index.json` `{state:"no"}` → `data.stat.no` 减少 / `data.stat.claimed` 增加 / `data.shopeeDraftNum` 增加（认领即生成站点草稿）；逐件核可用 `POST /api/collectRecord/getByProductId.json` form `{id:<idStr>}` → `data[0].shopId`（与 config/stores.json 的 shopIdStr 比对），**需间隔 ≥1.5s 限速（快查报 2005 系统繁忙）**
 5. 店铺 idStr 动态获取：`data.accountMap.shopee[].idStr`（index.json 响应自带）
 
 **坑**：

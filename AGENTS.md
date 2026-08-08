@@ -64,6 +64,8 @@
 - 商品级数据一律不落地（店小秘是事实源）；报告只留摘要和链接
 - 任务报告与 run 记录用 run_id / 时间关联，出问题时可回溯到具体 run
 - `current_task.json`：任务开始写、结束更新（完成→标记 completed 保留供查看；未完成→保留跨批续跑；新任务开始时重置）；放弃由用户手动触发
+- **current_task.json 原子写入（D3 修复）**：写入时先写 `current_task.json.tmp`，再用 bash `mv` 原子替换原文件，防止 bridge 读到半截 JSON 误判为无任务
+- `config/stores.json`：店铺配置（idStr/折扣ID/描述文案/关键词），由 `scripts/init.mjs` 生成，Agent 执行前读取。新增店铺不改代码，只改此文件
 - **SOP 读写规则**：涉及平台操作的任务，执行前读 `knowledge/defaults/sops/<平台>.md`；执行中发现新的有效步骤/新坑，任务结束前写回对应文件（程序性记忆，避免每次 fresh run 重新摸索）
 
 ## 交互模型（Telegram，定稿）
@@ -94,7 +96,7 @@
 **问题处理原则（先检索后探索）**：遇到问题/异常时，**先检索沉淀**——查 experience.md（教训）、HANDOFF.md（故障排查）、knowledge/（规则与 SOP）、reports.md（历史案例）；有现成方案直接照做；没有才自行探索，且探索结论**必须沉淀**回对应文件（教训/排查/SOP），供下次检索。
 
 - ✅ 浏览器自动化：仅限授权来源（趋势源 / 52HQB / 1688 / 店小秘）
-- ✅ 文件读写：仅限 experience.md、experience-archive.md、reports.md、current_task.json、knowledge/*（知识库只读 + 修订记录）
+- ✅ 文件读写：仅限 experience.md、experience-archive.md、reports.md、current_task.json、config/stores.json、knowledge/*（知识库只读 + 修订记录）
 - ✅ 回复汇报：任务结果发回 Telegram（最终输出）+ `progress_notify` 阶段进度消息
 - ❌ 禁止：发布/付款类操作
 - **代码与系统边界（2026-08-07 越权案例后明确）**：
