@@ -29,9 +29,15 @@ import {
 	fmtTime,
 } from "./format.js";
 
-// Windows 下 execFile 调 .cmd 需 shell:true
-const exec = (cmd, args) =>
-	promisify(execFile)(cmd, args, process.platform === "win32" ? { shell: true } : {});
+// Windows 下不用 shell:true（cmd.exe 会按换行符拆行，多行任务文本被截断）。
+// npm bin 在 Windows 生成 .cmd 文件，直接拼后缀用 CreateProcess 调用，参数原样传递。
+const exec = (cmd, args) => {
+	if (process.platform === "win32") {
+		const cmdFile = existsSync(cmd + ".cmd") ? cmd + ".cmd" : cmd;
+		return promisify(execFile)(cmdFile, args);
+	}
+	return promisify(execFile)(cmd, args);
+};
 const HOME = homedir();
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT = dirname(__dirname);

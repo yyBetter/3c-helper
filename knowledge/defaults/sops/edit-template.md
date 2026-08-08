@@ -38,7 +38,7 @@
 
 ### 📜 批量提交标准脚本（run #39 实测归档，2026-08-07）
 
-> 来源：`/tmp/edit_batch.js`（run #39 批量 20 件实测：16 件一次成功 + 3 件 attributes=null 兜底重试成功）。
+> 来源：`tmp/edit_batch.js`（run #39 批量 20 件实测：16 件一次成功 + 3 件 attributes=null 兜底重试成功）。
 > 用法：① LLM 批量决策输出 → 填 `DECISIONS`（id/title/price/promo/brand/disc/cat）② 店铺文案从 `knowledge/defaults/descriptions/<店铺名>.md` 读入 `DESC_*` 常量 ③ 页面执行本脚本 → `await window.__batchSave(window.__DECISIONS)`。
 
 ```js
@@ -231,7 +231,7 @@ async function verifyAfterSave(dec) {
 
 **决策输出约束（2026-08-07 最安全组）**——批量算提示词必须要求：**只输出 JSON 数组（每件一行对象），无任何解释/分析/markdown 代码块标记**，减少清洗步骤。
 
-**数据走文件（2026-08-07 最安全组）**——批量读结果写 `/tmp/batch_read.json`（browser_evaluate_script 的 filePath 或页面内 localStorage），上下文只保留摘要（`N 件读完，M 件就绪`），禁止把 30 件精简数据全文贴进对话（run #39 已验证此模式）。
+**数据走文件（2026-08-07 最安全组）**——批量读结果写 `tmp/batch_read.json`（browser_evaluate_script 的 filePath 或页面内 localStorage），上下文只保留摘要（`N 件读完，M 件就绪`），禁止把 30 件精简数据全文贴进对话（run #39 已验证此模式）。
 
 **脚本要点**（对应注释）：
 - 变种 id 用 edit.json 原值；`attributes="null"` 字符串已兜底（try/catch + `|| '[]'`）；适用品牌 100488 无则 push

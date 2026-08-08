@@ -8,8 +8,8 @@
 
 | 步 | 动作 | 定位（地图节） | 操作 | 填什么 |
 |---|---|---|---|---|
-| 0 | 关键词 GBK 编码 | — | Python/JS 预编码（模板见下） | ⚠️ 中文关键词必须 GBK，否则乱码返回无关结果 |
-| 1 | 确定关键词 | 趋势报告方向 | 直构 GBK URL 开搜索页 | 趋势词 + 品类词（手机壳/iPad壳/耳机壳/挂件/手表壳） |
+| 0 | 关键词编码 | - | encodeURIComponent（跨平台） | ⚠️ 中文关键词需 URL 编码，否则乱码返回无关结果 |
+| 1 | 确定关键词 | 趋势报告方向 | 直构编码 URL 开搜索页 | 趋势词 + 品类词（手机壳/iPad壳/耳机壳/挂件/手表壳） |
 | 2 | 批量提取 | 1688：`a.search-offer-wrapper`；52HQB：NUXT goodList | **JS 一次提取**（模板见下） | 链接+标题+主图 URL 三元组列表 |
 | 3 | 标题粗筛 | sourcing_rules 过滤标准 | JS/文本过滤 | 排除词（手机整机/5G/骁龙/1TB/批发…）→ 拒；目标词（壳/套/保护/挂绳/支架/磁吸）缺失 → 拒；IP 词（皮卡丘/宝可梦/迪士尼…）→ 拒 |
 | 4 | 眼睛筛选 | inspect_images | 主图 URL 批量（1-10 张/次） | 只留：3C 配件类、风格符合、清晰、无 IP、审美 ≥ 3。**新版返回已精简**：content 只给 通过/拦截/缺少 三行结论，不再有逐张 JSON；拦截项按传入序号标注原因；通过的 = 传入列表减拦截项；details 里有 passedUrls/blocked 完整数据 |
@@ -18,13 +18,14 @@
 
 ## JS 模板
 
-### 0) 关键词 GBK 编码（提交/直构前必做）
+### 0) 关键词编码（提交/直构前必做）
 
 ```js
-// 浏览器内无 GBK 编码器时用 Python 预编码（bash 侧）：
-//   python3 -c "kw='手机壳'; print(''.join('%%%02X' % b for b in kw.encode('gbk')))"
-// 页面侧探测/备用（可用 TextDecoder 校验）：
+// 关键词编码：1688 支持 UTF-8 URL 参数，用 encodeURIComponent 即可（跨平台，无需 python3）
+//   bash 侧：node -e "console.log(encodeURIComponent('手机壳'))"  或  python3 -c "import urllib.parse;print(urllib.parse.quote('手机壳'))"
+//   页面侧：直接用 encodeURIComponent(kw) 构造 URL
 const kw = '手机壳';
+const encoded = encodeURIComponent(kw);  // UTF-8 编码，1688 搜索支持
 // 验证搜索结果是否错乱：页面标题若含 %XX 乱码字符（鎵嬫満 等）→ 关键词编码错
 ```
 

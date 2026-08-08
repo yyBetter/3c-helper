@@ -1,5 +1,12 @@
 #!/bin/bash
-# watchdog.sh — 每分钟巡检三进程，挂了发 Telegram，恢复也发
+# watchdog.sh - 每分钟巡检三进程，挂了发 Telegram，恢复也发
+# ⚠️ 仅 macOS（依赖 python3 + pgrep + launchd）。Windows 用 NSSM 服务自愈（见 scripts/register-services.ps1）。
+
+if [[ "$OSTYPE" != "darwin"* ]]; then
+  echo "watchdog.sh 仅 macOS。Windows 部署请依赖 NSSM 服务自愈（见 scripts/register-services.ps1）。"
+  exit 0
+fi
+
 STATE_DIR="$(dirname "$0")/.state"
 mkdir -p "$STATE_DIR"
 

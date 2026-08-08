@@ -78,8 +78,18 @@ if ($gitOk) {
 			$env:Path = "C:\Program Files\Git\bin;$env:Path"
 			Write-OK "bash 已加入 PATH: $gitBash"
 		} else {
-			Write-Err "找不到 bash.exe——请确认 Git for Windows 已正确安装"
+			Write-Err "找不到 bash.exe--请确认 Git for Windows 已正确安装"
 			Write-Info "手动将 C:\Program Files\Git\bin 加入系统 PATH 后重试"
+		}
+	}
+	# P1-4 修复：确保 Git\bin 在系统级 PATH（NSSM 服务进程不继承当前会话 PATH）
+	$gitBinDir = "C:\Program Files\Git\bin"
+	if (Test-Path $gitBinDir) {
+		$systemPath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+		if ($systemPath -notlike "*$gitBinDir*") {
+			[System.Environment]::SetEnvironmentVariable("Path", "$gitBinDir;$systemPath", "Machine")
+			$env:Path = "$gitBinDir;$env:Path"
+			Write-OK "Git\bin 已加入系统级 PATH（NSSM 服务可找到 bash.exe）"
 		}
 	}
 }

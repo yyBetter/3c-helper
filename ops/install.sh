@@ -1,9 +1,18 @@
 #!/bin/bash
 # install.sh — 装 launchd 守护（daemon + bridge 自愈 + watchdog 巡检）
 LAUNCHD="$HOME/Library/LaunchAgents"
-PROJ="/Users/shawn/Project/3c-helper"
-NODE_PATH="$HOME/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules"
-SRC="$PROJ/ops/launchd"
+# ---- 动态探测路径（不硬编码，换机器/升级 pi 后自动适配）----
+PROJ="$(cd "$(dirname "$0")/.." && pwd)"
+# NODE_PATH：优先用 npm root -g，失败则 glob 匹配 pi-node 目录
+NODE_PATH="$(npm root -g 2>/dev/null)"
+if [[ -z "$NODE_PATH" || ! -d "$NODE_PATH" ]]; then
+  NODE_PATH="$(echo "$HOME/.local/share/pi-node/node-"*/lib/node_modules 2>/dev/null | head -1)"
+fi
+# Node 二进制路径（bridge plist 需要）：优先 which node，失败则 glob pi-node
+NODE_BIN="$(command -v node 2>/dev/null)"
+if [[ -z "$NODE_BIN" ]]; then
+  NODE_BIN="$(echo "$HOME/.local/share/pi-node/node-"*/bin/node 2>/dev/null | head -1)"
+fi
 
 # 生成 plist（不用模板文件，直接写——少一层间接）
 write_plist() {
@@ -40,7 +49,7 @@ write_plist "com.earendil.3c-helper.reactor" \
   "" ""
 
 write_plist "com.earendil.3c-helper.bridge" \
-  "<string>$HOME/.local/share/pi-node/node-v22.23.2-darwin-arm64/bin/node</string><string>$PROJ/bot/bridge.js</string>" \
+  "<string>$NODE_BIN</string><string>$PROJ/bot/bridge.js</string>" \
   "" ""
 
 write_plist "com.earendil.3c-helper.watchdog" \

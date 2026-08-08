@@ -11,9 +11,9 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 | 组件 | 状态 | 怎么检查/启动 |
 |---|---|---|
-| pi-reactor daemon | ✅ 运行中（可重启） | `pi-reactor status`；启动：`nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &`（注意 daemon.pid 是 JSON 格式） |
+| pi-reactor daemon | ✅ 运行中（可重启） | `pi-reactor status`；macOS 启动：`nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &`；Windows 启动：`Start-Service pi-reactor`（NSSM） |
 | Telegram bot 桥 | ✅ 运行中 | `ps aux \| grep bridge`；日志 /tmp/bot-bridge.log；启动：`node bot/bridge.js` |
-| 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent` |
+| 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；macOS 启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent`；Windows 启动：`powershell -File scripts/start-canary.ps1` |
 | **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
 | preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel=medium（用户确认保持；实测运行值 high，opencode-go 级别映射所致，接受现状不再调），扩展：pi-browser-use + progress-notify + inspect-images |
@@ -64,10 +64,13 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 故障排查（2026-08-07 实战）
 
-- **任务启动崩溃 MODULE_NOT_FOUND**：pi 更新/包管理清除了依赖链接。**修复：重启 daemon 带 NODE_PATH**（不要手动 ln -s 符号链接——pi 包管理会清掉）：
+- **任务启动崩溃 MODULE_NOT_FOUND**：pi 更新/包管理清除了依赖链接。**修复：重启 daemon 带 NODE_PATH**（不要手动 ln -s 符号链接--pi 包管理会清掉）：
   ```
-  NODE_PATH=/Users/shawn/.local/share/pi-node/node-v22.23.2-darwin-arm64/lib/node_modules \
-  nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &
+  # macOS
+  NODE_PATH=<pi-node 目录> nohup ~/.pi/agent/npm/node_modules/.bin/pi-reactor serve &
+  # Windows（PowerShell，NSSM 服务会自动设 NODE_PATH，手动调试用：）
+  $env:NODE_PATH = "$env:USERPROFILE\.local\share\pi-node\node-vXX\lib\node_modules"
+  & "$env:USERPROFILE\.pi\agent\npm\node_modules\.bin\pi-reactor.cmd" serve
   ```
 - **pi 命令 broken**：`bin/pi` 是符号链接指向 pi-coding-agent，包没了就断。修复：`npm install -g @earendil-works/pi-coding-agent`（会装到 pi-node 环境）
 - **opencode 网关 503**（Endpoint unavailable）：临时故障，等待重试即可（曾 6:18-6:24 故障）
