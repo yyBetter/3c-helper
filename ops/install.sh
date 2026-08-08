@@ -45,7 +45,7 @@ pkill -f "bot/bridge.js" 2>/dev/null; sleep 1
 
 # 写三个 plist
 write_plist "com.earendil.3c-helper.reactor" \
-  "<string>$HOME/.pi/agent/npm/node_modules/.bin/pi-reactor</string><string>serve</string>" \
+  "<string>$HOME/.pi/agent/npm/node_modules/.bin/pi-reactor</string><string>serve</string><string>--daily-token-cap</string><string>300000000</string>" \
   "" ""
 
 write_plist "com.earendil.3c-helper.bridge" \

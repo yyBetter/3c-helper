@@ -38,4 +38,4 @@
 | 采集 | acquisition-page-map ✅ | acquisition-template ✅ | 链接批量粘贴 + crawl.json/checkProcess 轮询 + count.json 计数回读 |
 | 找品 | sourcing-page-map ✅ | sourcing-template ✅ | 1688/52HQB 批量提取（链接+标题+主图）+ 眼睛筛选 |
 | 趋势 | trend-page-map ✅ | trend-template ✅ | autocomplete API 扩词 + explore DOM 读取（widgetdata 429 降级）+ TikTok 登录墙探测 |
-| 清理 | ⬜ 待补 | ⬜ 待补 | 失败 tab 全选批量删除（dianxiaomi.md 已有步骤，待沉淀为地图） |
+| 清理 | cleanup-page-map ✅ | cleanup-template ✅ | 4 步：切 tab -> 全选 -> 批量删除 -> 回读计数 |

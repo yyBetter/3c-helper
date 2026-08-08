@@ -26,8 +26,9 @@ if "$REACTOR" status >/dev/null 2>&1; then
   reactor_ok=true
 else
   # 2a. 尝试重启 daemon
+  # --daily-token-cap 300M：防失控（bridge 已有 100M 硬限，reactor 直发/cron 用 300M 允许一个 60 件全链路 + 做梦 + 小任务）
   pkill -f "pi-reactor serve" 2>/dev/null; sleep 2
-  NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve > /tmp/pi-reactor-daemon.log 2>&1 &
+  NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve --daily-token-cap 300000000 > /tmp/pi-reactor-daemon.log 2>&1 &
   sleep 3
 
   if "$REACTOR" status >/dev/null 2>&1; then
@@ -39,7 +40,7 @@ else
       npm install -g "@earendil-works/pi-coding-agent" >/dev/null 2>&1
       # 重启 daemon
       pkill -f "pi-reactor serve" 2>/dev/null; sleep 2
-      NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve > /tmp/pi-reactor-daemon.log 2>&1 &
+      NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve --daily-token-cap 300000000 > /tmp/pi-reactor-daemon.log 2>&1 &
       sleep 3
 
       if "$REACTOR" status >/dev/null 2>&1; then

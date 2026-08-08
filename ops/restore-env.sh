@@ -42,7 +42,7 @@ echo "  ✅ 安装完成: $NEW_VERSION"
 echo ""
 echo "🔄 重启 pi-reactor daemon..."
 pkill -f "pi-reactor serve" 2>/dev/null; sleep 2
-NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve > /tmp/pi-reactor-daemon.log 2>&1 &
+NODE_PATH="$NODE_PATH" nohup "$REACTOR" serve --daily-token-cap 300000000 > /tmp/pi-reactor-daemon.log 2>&1 &
 sleep 3
 
 # 4. 验证

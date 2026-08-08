@@ -10,7 +10,7 @@
  *
  * 运行：node bot/bridge.js（常驻进程）
  */
-import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync, statSync, renameSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
@@ -215,25 +215,7 @@ function buildTask(userText) {
 	);
 }
 
-// ---- 反馈沉淀 ----
-function appendFeedback(text) {
-	try {
-		const fp = join(PROJECT, "experience.md");
-		const content = readFileSync(fp, "utf8");
-		const marker = "## 人工干预记录";
-		const line = `- ${new Date().toISOString().slice(0, 10)} 用户反馈：${text}（bot 桥记录）`;
-		if (content.includes(marker)) {
-			const idx = content.indexOf(marker);
-			const nextSection = content.indexOf("\n## ", idx + marker.length);
-			const at = nextSection === -1 ? content.length : nextSection;
-			writeFileSync(fp, content.slice(0, at) + line + "\n" + content.slice(at));
-		} else {
-			appendFileSync(fp, `\n## 人工干预记录\n${line}\n`);
-		}
-	} catch (e) {
-		console.error("反馈写入失败:", e.message);
-	}
-}
+
 
 // ---- 任务状态查询 ----
 // 读 current_task.json 提取当前任务信息（类型/进度/目标/耗时），供状态查询与忙时拒绝复用
@@ -447,50 +429,10 @@ async function handleText(chatId, text, messageId) {
 }
 
 // ---- 回调处理 ----
+// 报告按钮已移除（v4），callback_query 不再触发。保留空函数防止未处理回调报错。
 async function handleCallback(chatId, callbackId, data) {
 	await api("answerCallbackQuery", { callback_query_id: callbackId, text: "收到" });
-	if (chatId !== CHAT_ID) return;
-
-	if (data === "feedback:good" || data === "feedback:bad") {
-		appendFeedback(data === "good" ? "👍 满意" : "👎 有问题");
-		await sendHtml(chatId, "📝 <b>反馈已记录</b>，会用于优化后续执行。");
-		return;
-	}
-	if (data === "logged_in") {
-		// 用户已处理登录问题，继续任务
-		if (await isBusy()) {
-			await sendHtml(chatId, rejectTpl());
-			return;
-		}
-		const pf = await preflight();
-		if (!pf.ok) {
-			const errs = (pf.errors || ["未知错误"]).map((e) => esc(e)).join("\n");
-			await sendHtml(
-				chatId,
-				alertTpl({
-					emoji: "🚧",
-					title: "环境检查仍未通过",
-					body: errs,
-					hint: "修复后重试。",
-				}),
-			);
-			return;
-		}
-		await sendHtml(chatId, confirmTpl({ taskText: "继续上一个任务" }));
-		try {
-			await emitTask("继续执行上一个任务（参照 reports.md 最近报告的任务类型与目标，从中断处继续）");
-		} catch (e) {
-			await sendHtml(
-				chatId,
-				alertTpl({
-					emoji: "❌",
-					title: "继续失败",
-					body: String(e.message).slice(0, 200),
-				}),
-			);
-		}
-		return;
-	}
+	// 无按钮发出，无回调需要处理
 }
 
 // ---- 长轮询 ----
@@ -540,6 +482,19 @@ async function poll() {
 		console.error(new Date().toISOString(), "poll error:", e.message);
 	}
 }
+
+// ---- 日志轮转：启动时检查日志大小，超 1MB 重命名归档 ----
+function rotateLog(filePath, maxSize = 1_000_000) {
+	try {
+		const stat = statSync(filePath);
+		if (stat.size > maxSize) {
+			renameSync(filePath, filePath.replace(/\.log$/, "") + ".old.log");
+			console.log(`日志轮转: ${filePath} -> ${filePath.replace(/\.log$/, "")}.old.log`);
+		}
+	} catch { /* 文件不存在或无法重命名，忽略 */ }
+}
+rotateLog(CHAT_LOG);
+rotateLog("/tmp/bot-bridge.log");
 
 console.log(`bot bridge v2 启动 | chatId 白名单: ${CHAT_ID} | offset: ${offset} | HTML 模式`);
 

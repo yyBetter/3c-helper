@@ -25,4 +25,4 @@
 | 采集 | acquisition-page-map.md | acquisition-template.md | ✅ |
 | 找品 | sourcing-page-map.md | sourcing-template.md | ✅ |
 | 趋势 | trend-page-map.md | trend-template.md | ✅ |
-| 清理 | ⬜ | ⬜ | 待补（步骤已入 dianxiaomi.md，未沉淀为地图/模板） |
+| 清理 | `sops/cleanup-page-map.md` | `sops/cleanup-template.md` | ✅ 已提炼（步骤原在 dianxiaomi.md，已沉淀为地图+模板） |
