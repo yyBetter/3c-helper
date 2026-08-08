@@ -11,7 +11,7 @@
 |---|---|---|
 | 1688 | `sops/1688.md` | ✅ 已提炼（2026-08-07：搜索/提取/链接采集/粗筛/踩坑） |
 | 52HQB | `sops/52hqb.md` | ✅ 已提炼（2026-08-07：列表提取/按钮采集/扩展异常/链接采集不支持） |
-| 店小秘 | `sops/dianxiaomi.md` | ✅ 已提炼（2026-08-07：采集/认领接口/编辑接口指针/清理/踩坑） |
+| 店小秘 | `sops/dianxiaomi.md` | ✅ 已提炼（采集/认领接口/编辑接口指针/清理/踩坑）；**采集/认领/编辑/清理已 MCP 工具化（2026-08-08），本文件为兑底排查文档** |
 | 谷歌趋势 | `sops/trend-page-map.md` + `sops/trend-template.md` | ✅ 已提炼（autocomplete 免 token / explore DOM 主路径 / widgetdata 429 降级） |
 | TikTok 创意中心 | 同上（trend 环节文件内） | ✅ 已探测（登录墙策略：跳过记录，不硬闯） |
 
@@ -21,9 +21,9 @@
 
 | 环节 | 页面地图 | 动作模板 | 状态 |
 |---|---|---|---|
-| 编辑 | edit-page-map.md | edit-template.md（含接口直调四段配方） | ✅ |
-| 认领 | claim-page-map.md | 配方内嵌 dianxiaomi.md（接口直调首选 + 页面回退） | ✅ |
-| 采集 | acquisition-page-map.md | acquisition-template.md | ✅ |
-| 找品 | sourcing-page-map.md | sourcing-template.md | ✅ |
-| 趋势 | trend-page-map.md | trend-template.md | ✅ |
-| 清理 | `sops/cleanup-page-map.md` | `sops/cleanup-template.md` | ✅ 已提炼（步骤原在 dianxiaomi.md，已沉淀为地图+模板） |
+| 编辑 | edit-page-map.md | edit-template.md（含接口直调四段配方） | ✅ **已 MCP 工具化**（dxm_edit_batch，2026-08-08）；地图/模板保留为兑底 |
+| 认领 | claim-page-map.md | 配方内嵌 dianxiaomi.md（接口直调首选 + 页面回退） | ✅ **已 MCP 工具化**（dxm_claim_and_verify / dxm_verify_drafts，2026-08-08） |
+| 采集 | acquisition-page-map.md | acquisition-template.md | ✅ **已 MCP 工具化**（dxm_collect / dxm_pool_status，2026-08-08） |
+| 找品 | sourcing-page-map.md | sourcing-template.md | ✅ **已 MCP 工具化**（src_search_1688 / src_search_52hqb / dxm_collected_ids，2026-08-08）；粗筛+眼睛仍 Agent 按 sourcing_rules |
+| 趋势 | trend-page-map.md | trend-template.md | ✅ **已 MCP 工具化**（trend_autocomplete / trend_explore / trend_tiktok_status，2026-08-08）；分析+报告仍 Agent |
+| 清理 | `sops/cleanup-page-map.md` | `sops/cleanup-template.md` | ✅ **已 MCP 工具化**（dxm_cleanup_failed，2026-08-08） |

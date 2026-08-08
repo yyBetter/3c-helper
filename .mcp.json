@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "3c-helper": {
+      "command": "node",
+      "args": ["/Users/shawn/Project/3c-helper/mcp/index.js"],
+      "requestTimeoutMs": 120000
+    }
+  }
+}

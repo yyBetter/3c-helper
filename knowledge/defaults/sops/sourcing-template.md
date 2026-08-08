@@ -1,5 +1,7 @@
 # 找品 · 动作模板与 JS 提取
 
+> ⚠️ **已部分 MCP 工具化（2026-08-08）**：搜索/提取/已采池预取走 `src_search_1688` / `src_search_52hqb` / `dxm_collected_ids` 工具；本文件保留**粗筛词表/眼睛筛选/GBK 编码说明**供 Agent 执行与排查。
+
 > 基于 `sourcing-page-map.md` 的执行模板。选品采集任务**必须按本模板执行**。
 > 核心：搜索 → 批量提取（链接+标题+主图）→ 标题粗筛 → 眼睛筛选 → 提交采集。
 > 过滤标准以 `sourcing_rules.md` 为准；提交走 `acquisition-template.md`。

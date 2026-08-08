@@ -29,7 +29,7 @@
 
 **单批上限（bridge 强制）**：单批次任务 ≤10 件（bot 桥硬限制，超出时只做第一批 10 件并报告剩余）；完整目标进度跨批次累计。**reactor 直发任务不受此限**（已验证 60 件/批一次完成，2026-08-08）。
 
-执行链路：趋势 → 找品（52HQB / 1688，粗筛：趋势匹配度、价格带、跨境可发）→ 采集 → **回读核对** → 认领 → 编辑 → 保存 → **回读核对** → 任务报告。编辑范围 = `knowledge/defaults/editing_rules.md` 全部字段（类目/标题/SKU/商品种类/品牌/描述/折扣/价格），以该文件为准。拼多多首版不做。
+执行链路：趋势 → 找品（52HQB / 1688，粗筛：趋势匹配度、价格带、跨境可发）→ 采集 → **回读核对** → 认领 → 编辑 → 保存 → **回读核对** → 任务报告。**涉及店小秘环节（采集/认领/编辑/清理/池子状态/草稿定位）优先调 MCP 工具（见「MCP 工具」节），不重读 template 拼 JS**。编辑范围 = `knowledge/defaults/editing_rules.md` 全部字段（类目/标题/SKU/商品种类/品牌/描述/折扣/价格），以该文件为准。拼多多首版不做。
 
 **写后验证（强制）**：所有写操作（采集、编辑、保存）完成后必须回读店小秘确认实际生效，回读结果进入报告。禁止仅凭页面提示/自身断言汇报完成。
 
@@ -97,11 +97,39 @@
 - **失败不自动重试**：任务失败只告警，是否重试等用户指示（避免重复消耗）
 - 报告按任务出，与"天"无关；未完成目标跨天继续
 
+## MCP 工具（2026-08-08 上线，执行优先路径）
+
+> 6 个店小秘环节工具封装在 `mcp/index.js`（pi 注册名 `3c-helper`），通过 CDP 复用工作浏览器登录态，**零凭证写入**。
+> **使用优先级：MCP 工具优先 → 工具报错/接口变更 → 回退对应 SOP 文本排查并报告**。工具详情/参数以工具自身描述为准（pi 内 `mcp({server:'3c-helper'})` 可查）。
+
+| 工具 | 环节 | 用途 | 关键参数 |
+|---|---|---|---|
+| `dxm_pool_status` | 池子状态 | 任务基线/回读对账：全部/未认领/已认领/失败/草稿计数 | 无 |
+| `dxm_collect` | 采集 | 1688 链接批量采集 + 轮询 + 增量回读（去重=成功但未增量） | `urls[]` |
+| `dxm_claim_and_verify` | 认领 | 批量认领 + 自动对账（no/claimed 增量，D7 防重试） | `ids[]`（collect record idStr）+ `shopIdStr`（stores.json） |
+| `dxm_verify_drafts` | 草稿定位 | 草稿列表 + 就绪探测（⚠️ pageList id 与编辑 id ±1 漂移） | `ids[]?` / `limit` |
+| `dxm_edit_batch` | 编辑 | 批量四段保存 + 保存后逐件回读差异（内置入口校验） | `decisions[]`（LLM 按 editing_rules 决策） |
+| `dxm_cleanup_failed` | 清理 | 清空采集失败项 + 回读（自动关遮罩弹窗） | 无 |
+| `dxm_collected_ids` | 找品前置 | 预取已采来源 ID 池（1688 offerId + 52HQB 商品 ID，翻 5 页）——找品粗筛前必调（D19） | 无 |
+| `dxm_draft_ids` | 草稿定位 | pageList id → 权威编辑 id（±3 探测，BigInt 防精度丢失） | `ids[]` |
+| `src_search_1688` | 找品 | 1688 GBK 搜索提取候选（标准链接/标题/主图/价格 + 已采过滤 + 主图去重 + 风控检测） | `keyword` + `excludeIds[]?` |
+| `src_search_52hqb` | 找品 | 52HQB NUXT 提取候选（含 isCopyright IP 标记 + 已采过滤） | `keyword` + `excludeIds[]?` |
+| `trend_autocomplete` | 趋势 | 谷歌趋势扩词（基础词 → 建议词，免 token） | `keywords[]` |
+| `trend_explore` | 趋势 | 关键词 52 周时间线（hasData 标记）+ 相关词 TOP/RISING + 地区分布（监听页面自调 widgetdata，勿手动 fetch） | `keyword` |
+| `trend_tiktok_status` | 趋势 | TikTok 创意中心登录墙探测（未登录→按异常策略跳过） | 无 |
+
+执行要求：
+- 涉及上述环节的任务**默认调工具**；工具返回即回读结果（已内置写后验证），报告引用工具返回的对账数字
+- 找品流程（2026-08-08 二期工具化）：`dxm_collected_ids` 预取已采池 → `src_search_1688` / `src_search_52hqb` 提取候选（传 excludeIds）→ **标题粗筛 + 眼睛筛选仍由 Agent 按 sourcing_rules 执行**（规则判断不工具化）→ `dxm_collect` / 52HQB 详情页按钮采集
+- 趋势流程（2026-08-08 三期工具化）：`trend_tiktok_status` 探测（未登录跳过）→ `trend_autocomplete` 扩词 → `trend_explore` 逐个词读时间线/相关词 → **分析找品方向仍由 Agent 执行**（近 8 周 vs 前 8 周均值、峰值、hasData 过滤）→ 小报告
+- 修改 `mcp/index.js` 或 `.mcp.json` 后需 `/reload` 生效；凭证一律不进代码（登录态走 CDP）
+
 ## 工具面（能力边界，不可逾越）
 
 **问题处理原则（先检索后探索）**：遇到问题/异常时，**先检索沉淀**——查 experience.md（教训）、HANDOFF.md（故障排查）、knowledge/（规则与 SOP）、reports.md（历史案例）；有现成方案直接照做；没有才自行探索，且探索结论**必须沉淀**回对应文件（教训/排查/SOP），供下次检索。
 
 - ✅ 浏览器自动化：仅限授权来源（趋势源 / 52HQB / 1688 / 店小秘）
+- ✅ **MCP 工具（`mcp/index.js`，2026-08-08 用户授权创建）**：店小秘 6 环节工具（见「MCP 工具」节）；维护/改代码需用户确认
 - ✅ 文件读写：仅限 experience.md、experience-archive.md、reports.md、current_task.json、config/stores.json、knowledge/*（知识库只读 + 修订记录）
 - ✅ 回复汇报：任务结果发回 Telegram（最终输出）+ `progress_notify` 阶段进度消息
 - ❌ 禁止：发布/付款类操作

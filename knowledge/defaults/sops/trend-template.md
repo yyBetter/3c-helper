@@ -1,5 +1,7 @@
 # 趋势 · 动作模板
 
+> ⚠️ **已部分 MCP 工具化（2026-08-08）**：扩词/explore 读取/登录墙探测走 `trend_autocomplete` / `trend_explore` / `trend_tiktok_status` 工具；本文件保留**分析逻辑/JS 解析细节**供 Agent 执行与排查。
+
 > 基于 `trend-page-map.md` 的执行模板。「更新趋势」任务**必须按本模板执行**。
 > 核心：关键词 → autocomplete 扩词 → explore 页面自调 widgetdata → **network 读响应体** → 分析 → 小报告。
 > 范围：3C 配件类（手机壳/iPad壳/耳机壳/手机挂件/手表壳），台湾地区。

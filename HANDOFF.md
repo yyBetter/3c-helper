@@ -16,6 +16,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；macOS 启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent`；Windows 启动：`powershell -File scripts/start-canary.ps1` |
 | **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
 | preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
+| **MCP server（2026-08-08 新增）** | ✅ 已验收 | `mcp/index.js`（零依赖，CDP 连 Canary 复用登录态）+ 项目 `.mcp.json` 注册；13 工具：一期店小秘 6（pool_status/collect/claim_and_verify/verify_drafts/edit_batch/cleanup_failed）+ 二期找品 4（collected_ids/draft_ids/src_search_1688/src_search_52hqb）+ 三期趋势 3（trend_autocomplete/trend_explore/trend_tiktok_status）全验收通过；仅剩分析/粗筛/眼睛/报告为 Agent 决策（认领/编辑/清理/草稿定位真实测试）；修改 mcp/index.js 后需 `/reload` 生效；调用超时已配 120s（requestTimeoutMs） |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel=medium（用户确认保持；实测运行值 high，opencode-go 级别映射所致，接受现状不再调），扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
@@ -24,6 +25,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 - bot token / API keys：`~/.pi-reactor/credentials.json`、`~/.pi/agent/auth.json`（不写入任何文档）
 - 登录态：Canary 专用 profile（~/.chrome-agent），店小秘/52HQB/1688 已登录持久
+- **MCP：项目 `.mcp.json` 注册 3c-helper server（mcp/index.js，零凭证——登录态全靠 CDP 复用）**；pi-mcp-adapter 扩展（settings.json 已启用）；改配置/代码后 `/reload` 生效
 - 火山 volcengine-ark：**用户计划停用，不要新增依赖**
 
 ## 任务模型（4 类，软目标）
@@ -35,6 +37,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 关键规则速查
 
+- **MCP 工具优先（2026-08-08 起）**：采集/认领/编辑/清理/草稿定位/池子状态 6 环节已有工具（`mcp/index.js`），任务执行优先调工具；SOP 文本降级为兜底（工具失效/接口变更排查用）。工具清单与使用规则见 AGENTS.md「MCP 工具」节（待补充）
 - 编辑：批量四段模板（sops/edit-template.md：批量读→一次决策→标准脚本提交→回读）+ 页面地图（edit-page-map.md）；标题必带 A 前缀；成本从采集箱货源价格(CNY)；折扣按店铺（潮壳3/彩家3）；变种 SKU 不加 AI；**已实测批量 60 件一次决策+保存（2026-08-08）**
 - 找品：标题粗筛 + 眼睛筛选（inspect_images，minimax-m3；**返回已精简：通过/拦截/缺少，无逐张 JSON**）；IP 一律不碰；手机整机排除词
 - 店铺分配：规则表优先（store_profiles.md）→ 眼睛兜底 → 人工

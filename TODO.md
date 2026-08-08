@@ -5,6 +5,7 @@
 
 ## ✅ 上一轮已完成（归档）
 
+- [x] **MCP 工具化（2026-08-08）**：自写 3c-helper MCP server（mcp/index.js，零依赖 CDP 桥复用 Canary 登录态）+ .mcp.json 注册 + 6 工具（pool_status/collect/claim_and_verify/verify_drafts/edit_batch/cleanup_failed）全链路验收通过（真实采集/认领/编辑/清理/草稿定位）；修复：pi 调用超时（requestTimeoutMs 120s）、checkProcess 响应结构、模板正则转义×2、弹窗遮罩挡按钮、自研 dropdown 选择器
 - [x] 编辑接口直调测绘 + Step2 验证 + 批量四段固化（401ms/件，1300 倍提速）
 - [x] 60 件全链路验证（采集 60/60 -> 认领 60 -> 编辑 60/60 -> 回读零差异）
 - [x] 认领接口直调（210ms，1500 倍提速）
@@ -38,6 +39,10 @@
   - 依赖 agent 每次遵守"重试前 getByProductId 确认"，一旦遗漏就产生脏数据；60 件需 90s 验证
 
 ## 🟡 中（影响可维护性或边界场景）
+
+- [ ] **D18：SOP 文本与 MCP 工具双轨漂移**（2026-08-08 MCP 上线后）：6 环节已工具化但 template 文件未标记，Agent 可能旧路径执行；需给已工具化 template 加「已工具化，MCP 优先」标记 + 回退说明
+- [x] **D19：MCP 二期+三期（2026-08-08 完成）**：找品 4 工具 + 趋势 3 工具（autocomplete/explore 网络监听/tiktok 探测）全验收通过；13 工具覆盖全环节执行，仅剩分析/粗筛/眼睛/报告为 Agent 决策
+- [ ] **D20：MCP server 无 Windows 支持**：mcp/index.js 绝对路径 + CDP 假设 macOS 路径，Windows 部署需验证（depends D1 部署模型）
 
 - [ ] **D8：bot 桥回调处理有死代码**（feedback:good/bad、logged_in 回调永不触发）
 - [ ] **D9：无日志轮转**（telegram-chat.log / bot-bridge.log 无限增长）

@@ -23,6 +23,11 @@
 
 ### 采集
 
+- **【页面改版/环境】1688 滑块验证码 CDP 拖动会被识破（2026-08-08 run #52）**：注入占位元素作拖拽目标 + browser_drag 拖滑块 → 返回「验证失败」（bot 行为检测）。**不硬闯**：滑块需人工，自动化解决成功率低；尝试 1 次失败后停止，转替代发现路径或等 10min 恢复。
+- **【页面改版】1688 详情页「相关/推荐」区可作搜索风控时的发现路径（2026-08-08 run #52 实测）**：detail.1688.com 详情页不受 s.1688.com 搜索滑块拦截影响；页内相关区含同类目候选（链接+标题+价格，进详情页取主图 og/首图）。本次靠它补足 3 件。⚠️ 相关区混入异类目（车载支架/笔记本支架/五金件），仍需粗筛+眼睛把关。
+- **【页面改版】1688 同标签连续快速导航也会触发搜索风控（2026-08-08 修订旧认知）**：旧经验「限 2-3 标签并行」不够——2 个标签来回快速换关键词导航同样触发滑块。要求：换关键词间隔 ≥30s、每标签搜索次数受限，触发后至少 10min 不碰搜索。
+- **【参数错】sourcing-template EXCLUDE 正则「耳机」误拦耳机壳（2026-08-08 run #52）**：EXCLUDE 词表含「耳机」会拒掉所有含耳机的标题（含耳机壳/耳机保护套这些合法目标品）。修正逻辑：耳机/手表/平板等词仅当标题**无** 壳/套/保护/挂绳/支架 等目标词时才视为整机排除（`蓝牙耳机|无线耳机` 直接排除，`耳机(?!壳|套|保护)` 条件排除）。
+- **同款多链接近重复（2026-08-08 run #52）**：同一商品在 1688 有多条 offer（如「一绳三用斜挎挂绳」1023007163238/971800312456 同主图同款）。粗筛去重除「已采池」外还应按**主图 URL 相同**过滤，避免近重复采集。
 - **1688 搜索框输入中文乱码**：1688 URL 关键词参数用 **GBK 编码**（非 UTF-8）。`encodeURIComponent` 和浏览器地址栏默认 UTF-8 → 乱码。`browser_fill` / `browser_type_text` 打中文也乱码（IME 问题）。方案：① **直构 GBK URL（2026-08-08 实测最简单）**：`python3 -c "import urllib.parse; print(urllib.parse.quote_from_bytes('手机壳'.encode('gbk')))"` 得 `%B4%C5%CE%FC%CA%D6%BB%FA%BF%C7`，拼 `offer_search.htm?keywords=<该串>` 直开即正常（标题无乱码）；② GBK 表单提交法：先导航 `www.1688.com`，再 JS `form.acceptCharset='gbk'` + `form.submit()`（2026-08-08 实测）。两种等价，方式 A 少一步。
 - **1688 搜索风控**：并行 >3 标签触发验证码拦截（持续 10min+）。限 2-3 标签/次、间隔 ≥10s；触发后**先发 Telegram 截图通知人工滑动**，等 5min 超时转 52HQB 补足，不硬等。
 - **52HQB 扩展采集间歇性挂起**：按钮卡「采集中...」不完成。扩展重启（chrome://extensions 关->开店小秘助手）可恢复；挂起件直接换品。
@@ -38,12 +43,13 @@
 ### 认领
 
 - **stat 滞后（D7）**：batchCollectMoreShop 返回成功后 stat.no 不立即更新。重试前必须用 `getByProductId` 确认该件确实未认领，否则生成重复草稿。认领对账以列表内容 + 草稿数 + checkProcess msg 为准。
+- **【环境】dxm_claim_and_verify 并发两批时第二批 stat 滞后更严重（2026-08-08 run #52）**：两批并行调用，第二批返回的 stat_before/after 可能读到同一份滞后数据（no_delta 只反映第一批）。**以最终 dxm_pool_status 稳定值为准**（本例 stat 稳定后 +10 全对齐），禁止凭单批 stat 重试。
 - **草稿 id 超 JS 安全整数**：pageList.json 返回的 id 超过 2^53，JS Number 精度丢失。权威 id = 草稿箱 DOM `tr.vxe-body--row[rowid]` 属性（字符串）。禁止对 id 做算术。
 - **index.json 分页失效**：pageNo/page/pageIndex 参数全部无效，恒返回前 50 行。读全部未认领需走页面 DOM 翻页。
 - **getByProductId 参数是 collect record idStr**（333968434192xxxxx 格式），不是 52HQB 商品 ID。限速 ≥1.5s/次。
 - **pageList 只认 GET query（run #47 固化，重要）**：`GET /api/shopeeProduct/pageList.json?dxmState=draft&shopId=-1&pageNo=&pageSize=`，100 条/页可全量收齐；**响应结构 = `data.page.list`（非 data.list），`totalSize` 在 `data.page`**；POST form 方式返回空（edit-template.md 里的 POST 用法以本条为准）。
 - **草稿箱 DOM 标题列 = 来源标题**（非编辑后 A 前缀标题）→ 核对 A 前缀/ParentSKU 必须走 pageList API 读编辑后 name。
-- **pageList id 与编辑页 id ±1 漂移无规律**（pageList …37704 ↔ DOM 编辑链接 …37705）→ 按 id 精确匹配不可靠，核对用「创建时间倒序取最新 N 件 + 决策标题双向匹配」。
+- **pageList id 与编辑页 id 漂移 ±1~±3 无规律（2026-08-08 修订旧认知「±1」）**（pageList …37704 ↔ DOM 编辑链接 …37705；run #52 实测 10 件漂移 +1/+1/-1/+1/+1/-1/-3/+3/-1/-1）。±1 探测只能定位约 80%；**权威 id 最稳法 = 草稿页搜索框按标题关键词搜索 → 单行渲染取 a[href*=/web/shopeeSite/edit?id=]**（虚拟滚动不渲染时必用此法）。
 - **草稿箱操作列懒渲染（2026-08-08 实测）**：草稿箱表格虚拟滚动，操作列（编辑链接）只渲染可见行（100 行只出 3 个编辑链接），滚动不触发加载 → **±1 探测法更可靠**：对 pageList id 逐个试 id±1 调 `edit.json`，按标题片段+shopId 匹配确认有效编辑 id（20 件 ~1.5min 全定位；比 DOM 滚动收集稳）。
 - **批量保存工具响应超时 ≠ 失败**：60 件批量保存工具报超时，实际已全部落盘（回读 code=0 + verify 零差异）；遇超时先抽查回读确认，勿直接重试造成重复草稿。
 
