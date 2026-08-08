@@ -8,7 +8,7 @@
 
 | 步 | 动作 | 定位（地图节） | 操作 | 填什么 |
 |---|---|---|---|---|
-| 0 | 关键词编码 | - | encodeURIComponent（跨平台） | ⚠️ 中文关键词需 URL 编码，否则乱码返回无关结果 |
+| 0 | 关键词编码 | - | **1688: GBK 百分号编码**；52HQB: UTF-8 encodeURIComponent | ⚠️ 1688 只认 GBK（UTF-8 会乱码返错，2026-08-09 实测）；52HQB 用普通 UTF-8 编码 |
 | 1 | 确定关键词 | 趋势报告方向 | 直构编码 URL 开搜索页 | 趋势词 + 品类词（手机壳/iPad壳/耳机壳/挂件/手表壳） |
 | 2 | 批量提取 | 1688：`a.search-offer-wrapper`；52HQB：NUXT goodList | **JS 一次提取**（模板见下） | 链接+标题+主图 URL 三元组列表 |
 | 3 | 标题粗筛 | sourcing_rules 过滤标准 | JS/文本过滤 | 排除词（手机整机/5G/骁龙/1TB/批发…）→ 拒；目标词（壳/套/保护/挂绳/支架/磁吸）缺失 → 拒；IP 词（皮卡丘/宝可梦/迪士尼…）→ 拒 |
@@ -21,11 +21,13 @@
 ### 0) 关键词编码（提交/直构前必做）
 
 ```js
-// 关键词编码：1688 支持 UTF-8 URL 参数，用 encodeURIComponent 即可（跨平台，无需 python3）
-//   bash 侧：node -e "console.log(encodeURIComponent('手机壳'))"  或  python3 -c "import urllib.parse;print(urllib.parse.quote('手机壳'))"
-//   页面侧：直接用 encodeURIComponent(kw) 构造 URL
+// 关键词编码：⚠️ 1688 只认 GBK（2026-08-09 实测），52HQB 用 UTF-8 encodeURIComponent 即可
+//   1688 bash 侧：python3 -c "import urllib.parse; print(urllib.parse.quote_from_bytes('手机壳'.encode('gbk')))"  → %B4%C5%CE%FC%CA%D6%BB%FA%BF%C7
+//   URL = https://s.1688.com/selloffer/offer_search.htm?keywords=%B4%C5%CE%FC%CA%D6%BB%FA%BF%C7
+//   52HQB：https://www.52hqb.com/list/new?key=' + encodeURIComponent(kw)
+//   验证：1688 页面标题正常中文即对；出现 纾佸惛/鎵嬫満 乱码 = 编码错
 const kw = '手机壳';
-const encoded = encodeURIComponent(kw);  // UTF-8 编码，1688 搜索支持
+const encoded = encodeURIComponent(kw);  // 52HQB 用 UTF-8；1688 见上方 GBK 方式
 // 验证搜索结果是否错乱：页面标题若含 %XX 乱码字符（鎵嬫満 等）→ 关键词编码错
 ```
 

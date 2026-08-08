@@ -19,7 +19,8 @@
 
 ### 采集
 
-- **1688 搜索风控**：并行 >3 标签触发验证码拦截（持续 10min+）。限 2-3 标签/次、间隔 ≥10s；触发后转 52HQB 补足，不硬等。
+- **1688 搜索框输入中文乱码**：1688 URL 关键词参数用 **GBK 编码**（非 UTF-8）。`encodeURIComponent` 和浏览器地址栏默认 UTF-8 → 乱码。`browser_fill` / `browser_type_text` 打中文也乱码（IME 问题）。方案：① **直构 GBK URL（2026-08-09 实测最简单）**：`python3 -c "import urllib.parse; print(urllib.parse.quote_from_bytes('手机壳'.encode('gbk')))"` 得 `%B4%C5%CE%FC%CA%D6%BB%FA%BF%C7`，拼 `offer_search.htm?keywords=<该串>` 直开即正常（标题无乱码）；② GBK 表单提交法：先导航 `www.1688.com`，再 JS `form.acceptCharset='gbk'` + `form.submit()`（2026-08-08 实测）。两种等价，方式 A 少一步。
+- **1688 搜索风控**：并行 >3 标签触发验证码拦截（持续 10min+）。限 2-3 标签/次、间隔 ≥10s；触发后**先发 Telegram 截图通知人工滑动**，等 5min 超时转 52HQB 补足，不硬等。
 - **52HQB 扩展采集间歇性挂起**：按钮卡「采集中...」不完成。扩展重启（chrome://extensions 关->开店小秘助手）可恢复；挂起件直接换品。
 - **52HQB 重复预判**：`.repeat-crawl-pro` 类名是隐藏模板元素，命中 ≠ 重复。真实信号 = 悬浮面板按钮文案：「开始采集」=可采、「查看已采集数据」=已采/去重、「重复采集」=已采换品。
 - **52HQB 链接采集不兼容**：店小秘「链接采集」对 52hqb.com URL 返回 `unsupported crawl url`，勿走此路线。52HQB 走详情页按钮采集。
