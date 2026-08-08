@@ -51,7 +51,7 @@ function logChat(direction, text) {
 		appendFileSync(CHAT_LOG, `${new Date().toISOString()} [${direction}] ${String(text).slice(0, 300).replace(/\n/g, " ")}\n`);
 	} catch {}
 }
-const MAX_BATCH = 10;
+const SUGGESTED_BATCH = 60; // 建议批次大小（已验证上限），非硬限制
 const DAILY_TOKEN_WARN = 50_000_000;
 const DAILY_TOKEN_HARD = 100_000_000;
 
@@ -210,7 +210,7 @@ function buildTask(userText) {
 	return (
 		`用户通过 Telegram 发出指令：${userText}\n` +
 		`请按 AGENTS.md 任务模型判断任务类型（更新趋势 / 选品采集 N / 认领编辑 N / 完整目标 N / 清理采集失败项）并执行，按报告规范输出（Markdown 卡片 + emoji 状态）。先读 experience.md 与 knowledge/。\n` +
-		`【强制约束】单批次不超过 ${MAX_BATCH} 件。如果用户要求 N>${MAX_BATCH}，只做第一批 ${MAX_BATCH} 件并在报告中说明剩余数量。\n` +
+		`【批次建议】单批次建议不超过 ${SUGGESTED_BATCH} 件（已验证上限）。如用户要求 N>${SUGGESTED_BATCH}，分批执行并在报告中说明进度。实际执行数按 AGENTS.md 软目标原则判断（实时查池子/可采量），不硬凑不虚报。\n` +
 		`【最终输出约束】任务结束时：完整报告必须通过 progress_notify（mode=report）推送给用户；你的最终回复（会作为任务通知再次推送到 Telegram）只写一行简短摘要（≤80 字，如「✅ 认领编辑完成 4/8，报告已推送」），不要重复报告全文，避免用户收到两条重复消息。`
 	);
 }
@@ -425,8 +425,8 @@ async function handleText(chatId, text, messageId) {
 
 	const numMatch = text.match(/(\d+)/);
 	let batchWarning = "";
-	if (numMatch && Number(numMatch[1]) > MAX_BATCH) {
-		batchWarning = `📌 目标 <b>${esc(numMatch[1])}</b> 件超过单批次上限 <b>${MAX_BATCH}</b>，本批先做 <b>${MAX_BATCH}</b> 件，完成后发「继续」补齐。`;
+	if (numMatch && Number(numMatch[1]) > SUGGESTED_BATCH) {
+		batchWarning = `📌 目标 <b>${esc(numMatch[1])}</b> 件，将分批执行（每批建议 ≤${SUGGESTED_BATCH} 件），完成后报告进度。`;
 	}
 
 	await sendHtml(chatId, confirmTpl({ taskText: text, batchWarning, tokenWarning }));

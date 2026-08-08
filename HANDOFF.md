@@ -62,6 +62,16 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - 用户 Telegram 可随时发指令/查进度（bot 桥白名单）
 - 凭证绝不写入对话/文档
 
+## 版本锁定（D11 修复）
+
+| 组件 | 已知可用版本 | 检查命令 |
+|---|---|---|
+| pi-coding-agent | 0.84.1 | `pi --version` |
+| Node.js | v22.23.2 | `node --version` |
+
+- pi 自动更新可能导致 MODULE_NOT_FOUND。**不要自动更新 pi**，手动升级前先跑 `bash ops/restore-env.sh` 验证环境。
+- 崩溃后一键恢复：`bash ops/restore-env.sh`（重装已知版本 + 重启 daemon）
+
 ## 故障排查（2026-08-07 实战）
 
 - **任务启动崩溃 MODULE_NOT_FOUND**：pi 更新/包管理清除了依赖链接。**修复：重启 daemon 带 NODE_PATH**（不要手动 ln -s 符号链接--pi 包管理会清掉）：
