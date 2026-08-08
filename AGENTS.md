@@ -64,6 +64,11 @@
 - 商品级数据一律不落地（店小秘是事实源）；报告只留摘要和链接
 - 任务报告与 run 记录用 run_id / 时间关联，出问题时可回溯到具体 run
 - `current_task.json`：任务开始写、结束更新（完成→标记 completed 保留供查看；未完成→保留跨批续跑；新任务开始时重置）；放弃由用户手动触发
+- **断点检查（D18 修复，任务开始必做）**：每次任务开始时，先读 `current_task.json` + `reports.md` 最近一条 + 店小秘实际状态，判断是否上次已干完：
+  1. `current_task.json` status=completed 且 reports.md 无本次报告 → **直接补发报告，不重跑**（上次可能干完了但收尾网络断，reactor 误判失败自动重试了）
+  2. 上次 progress>0 但未完成 → 检查店小秘实际状态（未认领池/已认领池/草稿箱）确定已做到哪一步，**只做剩余部分，不从头跑**（已采集的跳过采集、已认领的跳过认领、已编辑的跳过编辑）
+  3. 无上次记录 → 正常从头执行
+  这是对 reactor 自动重试（retryable）的补偿——重试会从头跑，Agent 必须自己判断断点避免重复采集/认领/编辑
 - **current_task.json 原子写入（D3 修复）**：写入时先写 `current_task.json.tmp`，再用 bash `mv` 原子替换原文件，防止 bridge 读到半截 JSON 误判为无任务
 - `config/stores.json`：店铺配置（idStr/折扣ID/描述文案/关键词），由 `scripts/init.mjs` 生成，Agent 执行前读取。新增店铺不改代码，只改此文件
 - **SOP 读写规则**：涉及平台操作的任务，执行前读 `knowledge/defaults/sops/<平台>.md`；执行中发现新的有效步骤/新坑，任务结束前写回对应文件（程序性记忆，避免每次 fresh run 重新摸索）

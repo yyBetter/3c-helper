@@ -82,6 +82,20 @@
 | 采集失败 | `collectStatus=FAILED_TAB` |
 | 采集中 | `collectStatus=COLLECTING` |
 
+## 已采 ID 池收集（D19 修复，找品前必做）
+
+> 背景：52HQB/1688 不知道哪些被采过（isCollect 不可靠），只有店小秘知道。任务开始先从采集箱「全部」tab 拉已采商品的来源 ID，供找品粗筛对照（避免点进详情页才发现重复）。
+
+| 定位 | 选择器 | 备注 |
+|---|---|---|
+| 来源链接 | `td` 内 `a[href*="52hqb.com/good/"]` / `a[href*="detail.1688.com/offer/"]` | 行内图片来源区上方；采集箱每行都有来源链接 |
+| 翻页按钮 | `.vxe-pager--next-btn` | 点击后等 1.5s 表格刷新；disabled 即到底 |
+| 每页条数 | 50 条/页 | 翻 5 页 = 250 条，覆盖近期采集 |
+
+- 提取规则：`52hqb.com/good/(\d+)` → 52HQB 商品 ID；`detail.1688.com/offer/(\d+)` → 1688 offerId
+- 收集后 Agent 存变量，找品时注入 `COLLECTED_52HQB` / `COLLECTED_1688` 两个 Set 对照
+- 收集步骤见 `sourcing-template.md` 步骤 0.5
+
 ## 采集执行流程（简述，详见模板）
 
 1. 填链接（多行粘贴）→ 点「开始采集」（文本过滤定位）

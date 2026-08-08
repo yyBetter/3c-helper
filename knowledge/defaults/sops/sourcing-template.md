@@ -4,14 +4,15 @@
 > 核心：搜索 → 批量提取（链接+标题+主图）→ 标题粗筛 → 眼睛筛选 → 提交采集。
 > 过滤标准以 `sourcing_rules.md` 为准；提交走 `acquisition-template.md`。
 
-## 动作模板（7 步）
+## 动作模板（8 步）
 
 | 步 | 动作 | 定位（地图节） | 操作 | 填什么 |
 |---|---|---|---|---|
 | 0 | 关键词编码 | - | **1688: GBK 百分号编码**；52HQB: UTF-8 encodeURIComponent | ⚠️ 1688 只认 GBK（UTF-8 会乱码返错，2026-08-09 实测）；52HQB 用普通 UTF-8 编码 |
+| 0.5 | **预取已采 ID 池（D19 修复，必做）** | 店小秘采集箱「全部」tab | JS 翻页收集来源链接 ID（模板见下） | 52HQB 商品 ID + 1688 offerId 去重集合，供步骤 3 对照过滤 |
 | 1 | 确定关键词 | 趋势报告方向 | 直构编码 URL 开搜索页 | 趋势词 + 品类词（手机壳/iPad壳/耳机壳/挂件/手表壳） |
 | 2 | 批量提取 | 1688：`a.search-offer-wrapper`；52HQB：NUXT goodList | **JS 一次提取**（模板见下） | 链接+标题+主图 URL 三元组列表 |
-| 3 | 标题粗筛 | sourcing_rules 过滤标准 | JS/文本过滤 | 排除词（手机整机/5G/骁龙/1TB/批发…）→ 拒；目标词（壳/套/保护/挂绳/支架/磁吸）缺失 → 拒；IP 词（皮卡丘/宝可梦/迪士尼…）→ 拒 |
+| 3 | 标题粗筛 + **已采 ID 对照** | sourcing_rules 过滤标准 + 步骤 0.5 的 ID 池 | JS/文本过滤 | 排除词→拒；目标词缺失→拒；IP 词→拒；**ID 在已采池 → 拒** |
 | 4 | 眼睛筛选 | inspect_images | 主图 URL 批量（1-10 张/次） | 只留：3C 配件类、风格符合、清晰、无 IP、审美 ≥ 3。**新版返回已精简**：content 只给 通过/拦截/缺少 三行结论，不再有逐张 JSON；拦截项按传入序号标注原因；通过的 = 传入列表减拦截项；details 里有 passedUrls/blocked 完整数据 |
 | 5 | 提交采集 | acquisition-template | 1688 链接标准化后走链接采集；52HQB 走详情页按钮 | 通过筛选的链接 |
 | 6 | 回读核对 | acquisition-template §4 | 计数增量 + 抽验 3-5 件 | 成功/失败/去重数进报告 |
@@ -29,6 +30,37 @@
 const kw = '手机壳';
 const encoded = encodeURIComponent(kw);  // 52HQB 用 UTF-8；1688 见上方 GBK 方式
 // 验证搜索结果是否错乱：页面标题若含 %XX 乱码字符（鎵嬫満 等）→ 关键词编码错
+```
+
+### 0.5) 预取已采 ID 池（D19 修复，找品前必做）
+
+> 背景：52HQB/1688 不知道哪些被采过（isCollect 字段实测不可靠，全为 0），只有店小秘知道。
+> 做法：任务开始先从店小秘采集箱「全部」tab 拉已采商品的来源 ID，找品粗筛时对照过滤，避免点进详情页才发现重复（run #50 的 52HQB 31 候选全重复、6.5 分钟白费的根因）。
+
+```js
+// 在店小秘采集箱「全部」tab 执行：翻页收集来源链接 ID
+// 进入采集箱 → 切「全部」tab → 执行本脚本
+const collected = { '52hqb': new Set(), '1688': new Set() };
+let page = 1;
+for (let p = 0; p < 5; p++) {  // 翻 5 页 = 250 条（覆盖近期采集，重复主要发生在近期）
+  const rows = document.querySelectorAll('tr.vxe-body--row');
+  rows.forEach(tr => {
+    // 行内来源链接：52hqb.com/good/xxx 或 detail.1688.com/offer/xxx.html
+    tr.querySelectorAll('a[href*="52hqb.com/good/"], a[href*="detail.1688.com/offer/"]').forEach(a => {
+      const m52 = a.href.match(/52hqb\.com\/good\/(\d+)/);
+      const m16 = a.href.match(/detail\.1688\.com\/offer\/(\d+)/);
+      if (m52) collected['52hqb'].add(m52[1]);
+      if (m16) collected['1688'].add(m16[1]);
+    });
+  });
+  // 翻下一页
+  const next = document.querySelector('.vxe-pager--next-btn');
+  if (!next || next.disabled) break;
+  next.click();
+  await new Promise(r => setTimeout(r, 1500));  // 等表格刷新
+}
+JSON.stringify({ counts: { '52hqb': collected['52hqb'].size, '1688': collected['1688'].size } });
+// Agent 把两个 Set 转数组存到变量，找品粗筛时注入
 ```
 
 ### 1) 1688 结果页提取（链接 + 标题 + 主图）
@@ -64,11 +96,13 @@ const items = (gl?.goodsList || []).map(g => ({
   title: (g.title || '').trim(),
   img: g.imageUrl || g.thumbUrl,          // 原图优先（眼睛筛选用）
   price: g.price,
-  isCopyright: !!g.isCopyright,           // IP 风险标记：true → 直接拒
-  isHot: !!g.isHot,
-  isCollect: g.isCollect                  // 已采集标记（若 true 可跳过）
+  isCopyright: !!g.isCopyright            // IP 风险标记：true → 直接拒
 }));
 `共 ${items.length} 条，page=${gl.page}/${Math.ceil(gl.total / 60)}`;
+```
+
+> ⚠️ 2026-08-09 修正：~~isCollect 字段~~ 不可靠（run #50 实测全为 0，52HQB 不知道我们采过哪些）。
+> 已采判定改走步骤 0.5 的店小秘 ID 池对照（步骤 3）。
 ```
 
 ### 3) 52HQB 翻页（跨页提取时）
@@ -82,7 +116,7 @@ li?.querySelector('a')?.click();
 // 等待 NUXT 数据更新后重新提取（轮询 window.__NUXT__.pinia.goodList.page === target）
 ```
 
-### 标题粗筛（提交前强制）
+### 标题粗筛（提交前强制，含已采 ID 对照）
 
 ```js
 // 排除词（命中任一 → 拒）：手机整机/配件以外的品类
@@ -91,7 +125,23 @@ const EXCLUDE = /智能手机|全网通|5G|骁龙|天玑|1TB|512G|整机|手机�
 const INCLUDE = /壳|套|保护|挂绳|挂件|支架|磁吸|链|贴纸|气囊/;
 // IP 词
 const IP = /皮卡丘|宝可梦|迪士尼|米奇|哆啦A梦|蜡笔小新|海贼王|火影|三丽鸥|库洛米|美乐蒂|高达|奥特曼|柯南|小黄人|星球大战|漫威|复仇者|蝙蝠侠|蜘蛛侠/;
-const pass = items.filter(i => !EXCLUDE.test(i.title) && INCLUDE.test(i.title) && !IP.test(i.title) && !i.isCopyright);
+// ⚠️ D19：已采 ID 池（步骤 0.5 从店小秘收集，Agent 注入）
+const COLLECTED_52HQB = new Set(/* ['13120713', ...] */);
+const COLLECTED_1688 = new Set(/* ['656599213189', ...] */);
+
+// 先按标题粗筛
+let pass = items.filter(i => !EXCLUDE.test(i.title) && INCLUDE.test(i.title) && !IP.test(i.title) && !i.isCopyright);
+// 再按已采 ID 对照（关键：避免点进详情页才发现重复）
+const before2 = pass.length;
+pass = pass.filter(i => {
+  if (i.id) return !COLLECTED_52HQB.has(String(i.id));  // 52HQB 商品 ID
+  if (i.url.includes('detail.1688.com/offer/')) {
+    const offerId = i.url.match(/offer\/(\d+)/)?.[1];
+    return offerId ? !COLLECTED_1688.has(offerId) : true;
+  }
+  return true;
+});
+`标题粗筛 ${items.length} → ${before2} 条；已采 ID 对照再滤 ${before2 - pass.length} 条 → 剩 ${pass.length} 条`;
 ```
 
 ### 5) 1688 翻页（跨页提取）
