@@ -1,37 +1,50 @@
 # 待办事项（TODO）
 
-> 2026-08-07（晚）更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
+> 2026-08-09 更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
+> 全局诊断 21 个问题已全部处理（17 项修复 + 2 项评估不修 + 2 项合并覆盖）。
 
-## 🔴 高优先级（编辑提速，当前主线）
+## ✅ 全局诊断修复（已完成）
 
-- [x] **Step 1：编辑接口测绘**——✅ 完成（2026-08-07 晚）：读 `GET shopeeProduct/edit.json` + 存 `POST shopeeProduct/add.json`（multipart: file=deflate zip 内含 shopeeSave.txt 全表单 JSON + op=1），实测 401ms/件保存成功；四段模板已沉淀到 edit-template.md「⚡ 接口直调编辑」节
-- [x] **Step 2：编辑接口直调小批量验证（3 件）**——✅ 完成（2026-08-07 晚）：双色边（潮殼 499/459）、猫咪（彩家 289/239 + 类目修正）、秒變防摔补标题（潮殼 349/299）3/3 全通 + 回读核对。**关键方法：保存基底必须用目标商品自己的 UI 抓包**（edit.json 变种 id ≠ 保存 id，跨商品基底会整包覆盖目标——商品1 污染事故教训）；含决策约 1-2 分钟/件
-- [x] **审查 Agent 越权改动**——✅ 审计完成（2026-08-07 晚）：① ops/ 保留，但**实测未部署**（launchd 无 plist、无 metrics.jsonl、ops/README.md 与 config.sh 不存在）——文档已改为现实，是否执行 `bash ops/install.sh` 待用户确认 ② inspect_images A+D 优化保留（以 A+D 返回逻辑为准；已同步修正 store_profiles 兜底流程） ③ Windows 适配保留（代码已完成，真机验收待做）
-- [x] **代码 bug 修复（2026-08-07 晚，用户授权）**：① bridge 读 current_task.json 字段名 startedAt→started_at（进度时间显示修复）+ nameMap 补 claim_edit_verify ② bridge 看板 parse 正则适配 pi-reactor runs 实测格式（token/时间错位修复）+ format.js ISO 时间戳格式化 ③ progress-notify report 后 startTs 清零 + isStale 含 !startTs（防 <30min 连续任务报告耗时虚高）。已重启 bridge 生效
-- [ ] **认领编辑收尾**：剩余 4 件编辑（jobId 24 终止时 4/8）+ 2 件补标题（3 件中秒變防摔已完成）+ 商品1（秒变17磁吸壳）污染删稿需重新采集/认领 ≈ 7 件（以店小秘实时池为准）——接口直调已就绪，可直接用四段模板批量处理
+### 战场一：Windows 跨平台硬故障（9 个）
+- [x] P0-1: bridge.js shell:true 截断多行任务 -> .cmd 后缀直接 execFile
+- [x] P0-2: SOP 硬编码 /tmp/ -> 改 tmp/ 相对路径
+- [x] P0-3: watchdog.sh 依赖 python3+pgrep -> 加平台检查，非 macOS 退出
+- [x] P1-4: install.ps1 Git Bash 只在会话 PATH -> 改为系统级 PATH
+- [x] P1-5: session 目录名编码（有模糊匹配兜底，部署后验证）
+- [x] P1-6: REACTOR 无 .cmd 后缀（P0-1 覆盖）
+- [x] P2-7: experience.md Mac 专有路径 -> 加平台标注
+- [x] P2-8: HANDOFF.md Mac 命令 -> 加 Windows 等价命令
+- [x] P2-9: sourcing-template.md python3 -> encodeURIComponent 跨平台
 
-## 🟡 中优先级（规模与自动化）
+### 战场二：框架逻辑漏洞（3 个）
+- [x] D11: 无版本锁定 -> preflight 自检自愈 + restore-env 不锁定版本（可随意升级 pi）
+- [x] D6: experience.md 无限增长 -> 瘦身 44KB->5.6KB + 做梦任务（memory-dream trigger 每天 00:15）
+- [x] D4: bridge 批次 10 vs reactor 60 双轨 -> 改为 SUGGESTED_BATCH=60 软建议
 
-- [ ] **灵活性验证**：4 类指令实测（更新趋势/采集 N/认领编辑 N/完整目标 N）
-- [ ] **规模化验证（1000 件/天）**：依赖编辑接口直调落地后的成本重算
-- [ ] **店小秘批量编辑能力调研**：批量改字段功能是否存在
-- [ ] **定时触发（cron）**：时区确认 + 每日任务配置
-- [ ] **成本核算指标**：每次任务报告带 token + 单件成本（PERFORMANCE.md 持续更新）
+### 战场三：中低优先级批量清理（8 个）
+- [x] D7: stat 滞后重复草稿 -> dianxiaomi.md 5 步强制对账规则
+- [x] D8: 回调死代码 -> 删除（handleCallback 留空函数防报错）
+- [x] D9: 无日志轮转 -> bridge 启动时 >1MB 自动重命名
+- [x] D10: token 预算只管 bridge -> reactor 加 --daily-token-cap 300M
+- [x] D12: sourcing_rules 单薄 -> 补充价格带 + 平台偏好
+- [x] D13: 清理无 SOP 四件套 -> cleanup-page-map.md + cleanup-template.md
+- [x] D15: reports.md 占位符 -> 删除
+- [x] D16: IP 词不同步 -> sourcing_rules.md 同步 21 个 IP 词
+- [x] D14: offset 非原子 -> 评估极低风险，不修
+- [x] D17: preflight.sh Windows -> 合并到 P1-4，不单独修
 
-## 🟢 低优先级（产品化与增强）
+### D1-D3（严重，第一批修复）
+- [x] D1: install.sh 硬编码路径 -> 动态探测 PROJ/NODE_PATH/NODE_BIN
+- [x] D2: 批量脚本硬编码店铺文案 -> config/stores.json + init.mjs 向导
+- [x] D3: current_task.json 竞态 -> bridge 安全网（fileStatus: unreadable 也拒绝）
 
-- [ ] **🔧 全链路验收（用户已确认一致性，下一步）**：跑一次完整任务（建议「认领编辑 4」起步），验收关注：① 每个节点耗时（报告必须附逐节点耗时：搜索/粗筛/采集/回读/认领/编辑/保存/回读）② 最终汇报质量（固定结构 + 回读核对结果 + 抽查链接）
-- [ ] **Windows 真机 Spike**：Git Bash + pi 链路 / named pipe / NSSM 服务 / Canary+扩展（WINDOWS-DESIGN.md 有完整清单）
-- [ ] **TikTok 趋势源登录**（工作浏览器登录一次）
-- [ ] **部署包**：初始化向导 + 客户使用说明
-- [ ] **bot 桥开机自启**（launchd 已由 Agent 建，验证）
-- [ ] **3 件商品标题补写**（2026-08-06 留空：潮殼磁吸壳/彩家花朵壳/彩家珍珠挂绳）
+---
 
-## ✅ 已完成（最近）
+## 📋 遗留（非诊断项，低优先级）
 
-- [x] 全局测绘：采集/找品/趋势 地图+模板全产出（六环节四件套齐备）
-- [x] **编辑接口直调测绘（Step 1）**：读/存接口全破解，401ms/件实测成功（2026-08-07 晚）
-- [x] Telegram 体验升级：3 分钟新消息推送 / 闲聊不触发任务 / thinking 可见 / HTML 统一风格 / 对话日志
-- [x] 环境修复：NODE_PATH 方案（弃符号链接）+ 事故沉淀 + 先检索后探索原则
-- [x] 眼睛上线：inspect_images（minimax-m3）+ 视觉筛选规则
-- [x] 店铺规则表 + 分批认领 + 12 步编辑模板 + JS 回读
+- [ ] Windows 真机 Spike（Git Bash + pi 链路 / NSSM 服务 / Canary+扩展）
+- [ ] TikTok 趋势源登录（工作浏览器登录一次）
+- [ ] 部署包：初始化向导 + 客户使用说明
+- [ ] 规模化验证（1000 件/天）：分批 + cron + 日预算决策
+- [ ] 日常任务 trigger（00:20）：用户计划配置
+- [ ] 做梦任务优化验证：观察一周效果后按需调整 memory-dream.md
