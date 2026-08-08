@@ -1,7 +1,7 @@
-# Windows 部署方案（2026-08-08 检查版，明天执行）
+# Windows 部署方案（v0.2.0 交付版，2026-08-08）
 
-> 本文档 = 部署前体检结论 + 明天现场执行方案 + 长期升级方案。
-> 配套：`WINDOWS-DESIGN.md`（架构设计）、`scripts/install.ps1`（安装脚本，**含 5 个待修 bug，见 §1.3**）。
+> 本文档 = 部署前体检结论 + 现场执行方案 + 长期升级方案。v0.2.0 起交付基线**含 MCP 工具**（13 工具 + lib/ + .mcp.json 相对路径），Windows 上 `install.ps1` 已补 MCP 部署三件套（2b 节）。
+> 配套：`WINDOWS-DESIGN.md`（架构设计）、`scripts/install.ps1`（一键安装，含 MCP 配置）、`docs/客户使用说明.md`（交付教学手册）、`scripts/update.ps1`（一键升级）。
 
 ---
 
@@ -13,7 +13,8 @@
 |---|---|
 | 项目零第三方 npm 依赖 | ✅ bridge.js / 两个扩展只用 `node:` 内置模块 + 本地 format.js → **新电脑部署不需要 npm install 项目依赖** |
 | bot 桥 + 扩展跨平台化 | ✅ `os.homedir()` + `path.join()`，无硬编码路径 |
-| GitHub 远程仓库 | ✅ `origin = github.com/yyBetter/3c-helper`（88 commits，无 tag）——升级通道已具备 |
+| GitHub 远程仓库 | ✅ `origin = github.com/yyBetter/3c-helper`（v0.2.0 起，88 commits，tag v0.1.0/v0.2.0）——升级通道已具备 |
+| **MCP server（v0.2.0 新增）** | ✅ `mcp/index.js` + `lib/telegram-notify.js` + `.mcp.json` 全部入库；`.mcp.json` 用相对路径（`args: ["mcp/index.js"] + cwd: "."`），依赖 agent 以项目目录为 cwd（reactor `--cwd $PROJECT_DIR` 保证）；pi-mcp-adapter 由 install.ps1 2b 节安装 |
 | .gitignore 数据隔离 | ✅ reports.md / current_task.json / knowledge/local/ / 凭证 均不入库 → **客户机 git clone 不会带业务数据**；experience.md 入库（经验随版本同步） |
 | pi 官方 Windows 支持 | ✅ 只需 bash（Git Bash），`docs/windows.md` 确认 |
 | install.ps1 骨架 | ✅ 环境检查/winget 安装/NSSM 服务/登录提示/试跑 结构齐全 |
@@ -27,6 +28,7 @@
 | Telegram bot token | `~/.pi-reactor/credentials.json` → `telegram.botToken` | `pi-reactor secret set telegram botToken`（stdin） |
 | Telegram sink chatId | `~/.pi-reactor/sinks.json` | `pi-reactor sink add telegram --kind telegram --chat-id 8149146398` |
 | 浏览器登录态 | `~/.chrome-agent/`（Canary profile） | **全新重登**（店小秘/52HQB/1688 + 店小秘助手扩展） |
+| 模型 provider（opencode-go） | pi 内置 + `~/.pi/agent/models-store.json` 自动拉取模型列表 | **只需 auth.json 的 API key**（上方第一行），无需迁移 models.json/models-store.json；真机验证 `pi` 能列出 deepseek-v4-flash 即可 |
 
 ### 1.3 ✅ 已修复的 bug（2026-08-08 上午完成，含代码检查新增发现）
 
@@ -41,6 +43,14 @@
 - ✅ **P0-7（检查时新增发现）｜裸 `pi-reactor` 命令不在 PATH**：install.ps1 第 7 步试跑改用 `& $reactorCmd`；完成横幅补 PATH 说明
 - ✅ **新增 `scripts/update.ps1`**：一键升级（见 §3.3，部署当天直接可用）
 
+### 1.3b ✅ v0.2.0 新增修复（2026-08-08 晚，全局诊断后）
+
+- ✅ **M1｜.mcp.json 硬编码 macOS 绝对路径** → 改为相对路径 `mcp/index.js` + `cwd: "."`（agent cwd=项目目录时跨平台可用；已验证 pi-mcp-adapter `defaultCwd = ctx.cwd`、spawn 按 cwd 解析 args）
+- ✅ **M2｜install.ps1 零 MCP 部署** → 新增 2b 节：装 `pi-mcp-adapter` + 校验 `mcp/index.js`/`lib/telegram-notify.js`/`.mcp.json` 存在 + 配置 `settings.json` 的 `pi-browser-use`（existing / localhost:9222，防止 agent 用自带 profile 丢登录态）
+- ✅ **M3｜stores.json 入库矛盾** → 明确策略：仓库携带默认店铺模板（潮殼/彩家）随 clone 分发；`.gitignore` 注释更新；新客户重跑 `scripts/init.mjs`；update.ps1 dirty 检查保护客户改动
+- ✅ **W1｜preflight.sh Windows 自愈** → Windows 分支改用 `Get-Service/Start-Service pi-reactor`（NSSM 服务），禁止 nohup 手动拉起（防双 daemon，重演 D21 双 bridge 事故）
+- ✅ **交付基线** → MCP 提交（feat/telegram-sync-optimize：13 工具 + lib/ + 滑块告警）已 fast-forward 合并 main 并推送，tag `v0.2.0`（v0.1.0 保留作历史，不含 MCP）
+
 ### 1.4 配置口径（以 Mac 现实为准）
 
 - agent 配置：`model=opencode-go/deepseek-v4-flash`、`thinkingLevel=medium`、`maxDurationS=7200`（磁盘 agents.json；注意 `reactor_config_get` 显示 1800，与磁盘不一致——部署时统一用 `--max-duration 2h`，两边差异回头在 Mac 上对齐）
@@ -50,13 +60,15 @@
 
 ## 二、明天部署执行方案（Windows 现场）
 
-### 阶段 0｜今天（Mac 侧，✅ 已完成）
+### 阶段 0｜交付准备（Mac 侧，✅ 已完成）
 
 1. ✅ **修复 §1.3 全部 bug**（P0-1/2/3/6/7 + P1-4/5，已提交）
-2. ✅ **编写 `scripts/update.ps1`**（§3.3 逻辑已落地，部署当天顺手验收）
-3. ✅ **打基线 tag**：`v0.1.0` 已推送到 GitHub（当前 main = 已实测通过的 60 件全链路状态）
-4. 凭证（密码管理器/U 盘）：opencode-go API key、Telegram bot token——**别忘了带**
-5. 可选：GitHub 创建 PAT（classic，repo 权限）给新电脑 clone 用；或提前在 Windows 配 SSH key 后加入账号
+2. ✅ **编写 `scripts/update.ps1`**（§3.3 逻辑已落地）
+3. ✅ **打基线 tag v0.2.0**（2026-08-08 晚）：MCP 全量（13 工具 + lib/ + .mcp.json 相对路径 + 滑块告警）已合并 main 并推送 GitHub；v0.1.0 保留作历史（不含 MCP，勿用作交付基线）
+4. ✅ **install.ps1 补 MCP 部署**（§1.3b M1/M2/M3/W1）：pi-mcp-adapter 安装 + 文件校验 + settings.json 配置 + preflight Windows 分支
+5. ✅ **交付教学手册**：`docs/客户使用说明.md`（指令表/报告解读/FAQ/升级回滚）
+6. 凭证（密码管理器/U 盘）：opencode-go API key、Telegram bot token——**别忘了带**
+7. 可选：GitHub 创建 PAT（classic，repo 权限）给新电脑 clone 用；或提前在 Windows 配 SSH key 后加入账号
 
 ### 阶段 1｜新电脑：环境 + 安装
 
@@ -93,10 +105,11 @@ install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earend
 
 ### 阶段 4｜全链路试跑（小步验证，不贪量）
 
+0. 预检 MCP：Telegram 发「系统」确认环境健康；随后「采集 3」若 Agent 报告使用 `dxm_*` 工具且成功 → MCP 链路已通；若报告降级 SOP 路径，回查 install.ps1 2b 节（pi-mcp-adapter / .mcp.json / settings.json）
 1. Telegram 发「更新趋势」→ 等报告（最轻量，验 Agent 链路 + 汇报通道）
 2. 发「采集 3」→ 回读店小秘未认领 +3
 3. 发「认领编辑 1」→ 回读草稿箱 1 件（A 前缀）
-4. 通过则部署完成；失败按 `experience.md` / `HANDOFF.md` 故障排查节处理
+4. 通过则部署完成；失败按 `experience.md` / `HANDOFF.md` 故障排查节处理（Windows 特有项见 WINDOWS-DESIGN §4 实测清单）
 
 ---
 
@@ -111,9 +124,9 @@ install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earend
 ### 3.2 发版流程（你侧，每次升级 5 分钟）
 
 ```
-开发/改知识库 → 本地实测跑通 → 合并到 main → git tag v0.2.0 → git push origin main --tags
+开发/改知识库 → 本地实测跑通 → 合并到 main → git tag v0.3.0 → git push origin main --tags
 ```
-- 版本规则：semver。v0.1.0 = 明天部署基线；bug 修复 +0.0.x；功能/知识库大改 +0.x.0
+- 版本规则：semver。v0.2.0 = 当前交付基线（含 MCP）；bug 修复 +0.0.x；功能/知识库大改 +0.x.0
 - 可选（第 2 期）：GitHub Actions workflow 自动打 tag/建 Release/附 zip 包（`git push --tags` 手动打也够用）
 - **升级对象**：Windows 客户机（update.ps1）+ Mac 本机（`git pull`，现状已如此）
 
@@ -148,7 +161,8 @@ install.ps1（修复版）会完成：Canary + NSSM 安装 → `npm i -g @earend
 
 - [x] install.ps1 / register-services.ps1 全部 bug 修复（§1.3 七个，含检查新增两项）
 - [x] update.ps1 已编写
-- [x] `git tag v0.1.0` + push（Mac 实测过的状态做基线）
+- [x] `git tag v0.2.0` + push（MCP 全量基线，2026-08-08 晚）
+- [x] install.ps1 MCP 部署三件套 + preflight Windows 分支 + 客户手册（§1.3b）
 - [ ] opencode-go key、bot token 备好（密码管理器）
 - [ ] GitHub 凭证方案（PAT 或 SSH key）确认
 - [ ] WINDOWS-DESIGN.md §4 验收清单打印/存手机

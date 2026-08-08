@@ -186,9 +186,75 @@ if (Test-Command pi) {
 		Write-Warn "pi install npm:@amaster.ai/pi-browser-use 失败: $_"
 		Write-Info "可稍后手动执行: pi install npm:@amaster.ai/pi-browser-use"
 	}
+
+	Write-Info "安装 pi-mcp-adapter 扩展（MCP 配置加载器，MCP 工具必需）..."
+	try {
+		pi install "npm:pi-mcp-adapter"
+		Write-OK "pi-mcp-adapter 已安装"
+	} catch {
+		Write-Warn "pi install npm:pi-mcp-adapter 失败: $_"
+		Write-Info "可稍后手动执行: pi install npm:pi-mcp-adapter"
+	}
 } else {
 	Write-Err "pi 命令不可用——npm 全局安装可能未加入 PATH"
 	Write-Info "尝试找到 pi: $(npm config get prefix)\bin\pi"
+}
+
+# ── 2b. MCP server 配置（3c-helper，Windows 交付必需）──────────
+Write-Step "配置 MCP server（3c-helper）"
+
+# 2b.1 校验 MCP 依赖文件（git clone 必须完整：mcp/ + lib/ + .mcp.json）
+$mcpFiles = @(
+	(Join-Path $PROJECT_DIR "mcp\index.js"),
+	(Join-Path $PROJECT_DIR "lib\telegram-notify.js"),
+	(Join-Path $PROJECT_DIR ".mcp.json")
+)
+$mcpMissing = @()
+foreach ($f in $mcpFiles) {
+	if (Test-Path $f) { Write-OK "MCP 文件存在: $f" }
+	else { $mcpMissing += $f; Write-Err "MCP 依赖缺失: $f" }
+}
+if ($mcpMissing.Count -gt 0) {
+	Write-Warn "MCP 依赖不完整——请确认 git clone 完整（mcp/、lib/、.mcp.json 都在仓库内）。"
+	Write-Warn "缺失时 MCP 工具（dxm_* / src_* / trend_*）不可用，Agent 将降级走 SOP 文本路径。"
+} else {
+	# .mcp.json 使用相对路径（mcp/index.js），依赖 pi/pi-reactor 以项目目录为 cwd 启动——
+	# reactor agent 配置已带 --cwd $PROJECT_DIR，Windows 与 Mac 均成立，无需写死绝对路径。
+	Write-OK "MCP server 入口就绪（.mcp.json 相对路径 + agent cwd=项目目录）"
+}
+
+# 2b.2 确保 pi-browser-use 连接工作浏览器（Canary 9222），而非自带 profile
+# （自带 profile 无店小秘/52HQB/1688 登录态，且店小秘助手扩展不会注入）
+$piSettingsPath = Join-Path $env:USERPROFILE ".pi\agent\settings.json"
+if (Test-Path $piSettingsPath) {
+	try {
+		Copy-Item $piSettingsPath "$piSettingsPath.bak-3c-helper" -Force -ErrorAction SilentlyContinue
+		$piSettings = Get-Content $piSettingsPath -Raw | ConvertFrom-Json
+		$changed = $false
+		if (-not $piSettings.'pi-browser-use') {
+			$piSettings | Add-Member -NotePropertyName 'pi-browser-use' -NotePropertyValue ([PSCustomObject]@{})
+			$changed = $true
+		}
+		$browserUse = $piSettings.'pi-browser-use'
+		if ($browserUse.sessionMode -ne 'existing') {
+			$browserUse | Add-Member -NotePropertyName 'sessionMode' -NotePropertyValue 'existing' -Force
+			$changed = $true
+		}
+		if ($browserUse.browserUrl -ne 'http://localhost:9222') {
+			$browserUse | Add-Member -NotePropertyName 'browserUrl' -NotePropertyValue 'http://localhost:9222' -Force
+			$changed = $true
+		}
+		if ($changed) {
+			$piSettings | ConvertTo-Json -Depth 10 | Set-Content $piSettingsPath -Encoding UTF8
+			Write-OK "settings.json 已配置 pi-browser-use → existing / localhost:9222（备份 .bak-3c-helper）"
+		} else {
+			Write-OK "settings.json 的 pi-browser-use 已指向 Canary 9222"
+		}
+	} catch {
+		Write-Warn "settings.json 更新失败: $_——安装完成后手动确认 pi-browser-use 指向 localhost:9222"
+	}
+} else {
+	Write-Warn "找不到 pi settings.json（$piSettingsPath）——pi 首次启动后会自动生成；届时确认 pi-browser-use 指向 localhost:9222"
 }
 
 # ── 3. Chrome Canary 调试模式启动 ─────────────────

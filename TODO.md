@@ -1,7 +1,7 @@
 # 待办事项（TODO）
 
-> 2026-08-08 更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
-> 上一轮全部任务已完成（编辑接口直调落地、60 件全链路验证、运维脚本编写等），下方为全局诊断后的新待办。
+> 2026-08-08（晚）更新。新对话：读本文件 + AGENTS.md（自动加载）+ HANDOFF.md 即可接手。
+> 上一轮全部任务已完成；**v0.2.0 交付基线已完成**（下方「本轮已完成」）。
 
 ## ✅ 上一轮已完成（归档）
 
@@ -15,6 +15,16 @@
 - [x] 审查 Agent 越权改动（ops 保留但未部署，文档已校正）
 - [x] Windows 脚本编写（install.ps1/register-services.ps1/update.ps1，真机验收待做）
 - [x] 认领编辑收尾（剩余件已由 60 件全链路任务消化）
+
+## ✅ 本轮已完成（2026-08-08 晚，v0.2.0 交付基线）
+
+- [x] **G1/G4｜git 基线修复**：feat/telegram-sync-optimize（MCP 13 工具 + Telegram 进度优化）fast-forward 合并 main 并推送；工作区 D22 滑块告警 + lib/ + tests/ 一并提交
+- [x] **M1｜.mcp.json 跨平台**：绝对路径 → 相对路径 `mcp/index.js` + `cwd: "."`（已验证 pi-mcp-adapter defaultCwd=ctx.cwd）
+- [x] **M2｜install.ps1 MCP 三件套**：装 pi-mcp-adapter + 校验 mcp/lib/.mcp.json + 配置 settings.json pi-browser-use（existing/9222）
+- [x] **W1｜preflight.sh Windows 分支**：NSSM 服务 Get-Service/Start-Service 自愈，禁 nohup 双 daemon
+- [x] **交付教学手册**：`docs/客户使用说明.md`（指令/报告/FAQ/升级回滚）
+- [x] **M3｜stores.json 策略定稿**：仓库携带默认店铺模板（clone 自带），.gitignore 注释更新，update.ps1 dirty 检查保护
+- [x] 验证：tests 通过（slider-alert 1/1）+ MCP 冒烟（13 工具注册）+ dxm_pool_status 只读回读（未认领 107）
 
 ---
 
@@ -42,7 +52,7 @@
 
 - [ ] **D18：SOP 文本与 MCP 工具双轨漂移**（2026-08-08 MCP 上线后）：6 环节已工具化但 template 文件未标记，Agent 可能旧路径执行；需给已工具化 template 加「已工具化，MCP 优先」标记 + 回退说明
 - [x] **D19：MCP 二期+三期（2026-08-08 完成）**：找品 4 工具 + 趋势 3 工具（autocomplete/explore 网络监听/tiktok 探测）全验收通过；13 工具覆盖全环节执行，仅剩分析/粗筛/眼睛/报告为 Agent 决策
-- [ ] **D20：MCP server 无 Windows 支持**：mcp/index.js 绝对路径 + CDP 假设 macOS 路径，Windows 部署需验证（depends D1 部署模型）
+- [x] **D20：MCP server 无 Windows 支持** ✅ v0.2.0 已解决：.mcp.json 改相对路径（M1）+ install.ps1 补 MCP 三件套（M2）+ preflight Windows 分支（W1）；真机验证仍待执行（WINDOWS-DESIGN §4）
 
 - [ ] **D8：bot 桥回调处理有死代码**（feedback:good/bad、logged_in 回调永不触发）
 - [ ] **D9：无日志轮转**（telegram-chat.log / bot-bridge.log 无限增长）
@@ -62,8 +72,8 @@
 
 ## 📋 上一轮遗留（低优先级，非诊断项）
 
-- [ ] Windows 真机 Spike（Git Bash + pi 链路 / NSSM 服务 / Canary+扩展）
+- [ ] Windows 真机 Spike（Git Bash + pi 链路 / NSSM 服务 / Canary+扩展 / **MCP 三件套验证**）——v0.2.0 基线已就绪，待真机验收
 - [ ] TikTok 趋势源登录（工作浏览器登录一次）
-- [ ] 部署包：初始化向导 + 客户使用说明
+- [ ] 部署包：初始化向导（install.ps1 已覆盖）；**客户使用说明 ✅ 已完成**（docs/客户使用说明.md）
 - [ ] 规模化验证（1000 件/天）：分批 + cron + 日预算决策
 - [ ] 定时触发（cron）：时区确认 + 每日任务配置

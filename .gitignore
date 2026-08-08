@@ -3,7 +3,10 @@ reports.md
 experience-archive.md
 current_task.json
 
-# ===== 客户配置（店铺信息，init.mjs 生成，每实例不同）=====
+# ===== 客户配置（店铺信息）=====
+# config/stores.json：v0.2.0 起仓库携带默认模板（潮殼/彩家）随 clone 分发；
+# 客户实例修改后不入库（本规则继续忽略改动），update.ps1 会检测本地改动并警告/保护。
+# 新客户部署：重跑 scripts/init.mjs 或手工修改 config/stores.json 覆盖默认值。
 config/stores.json
 *.token
 *secret*

@@ -1,7 +1,7 @@
 # 交接文档（HANDOFF）
 
 > 新对话交接用：读本文件 + AGENTS.md（自动加载）+ TODO.md + ARCHITECTURE.md，即可完整接手 3C Helper 项目。
-> 最后更新：2026-08-07（晚）——当前主线：编辑接口直调提速；一致性审计校正（ops 部署现状以现实为准）
+> 最后更新：2026-08-08（晚）——当前主线：v0.2.0 交付基线（MCP 全量合并 main 并推送 + install.ps1 补 MCP 部署 + preflight Windows 分支 + 客户手册）；Windows 真机验收待执行
 
 ## 项目一句话
 
@@ -16,7 +16,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；macOS 启动：`"/Applications/Google Chrome Canary.app/..." --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-agent`；Windows 启动：`powershell -File scripts/start-canary.ps1` |
 | **运维体系（ops/）** | ⚠️ **脚本已编写，未实际部署** | `ops/install.sh`/`preflight.sh`/`watchdog.sh` 已就绪但 **launchd 守护未安装**（无 plist、无 metrics.jsonl）；bridge + reactor 当前为手工启动进程。要启用：`bash ops/install.sh`（需用户确认） |
 | preflight 门禁 | ✅ 已生效 | bridge 发任务前调用 `ops/preflight.sh`（Chrome 9222 + daemon 可达性检查） |
-| **MCP server（2026-08-08 新增）** | ✅ 已验收 | `mcp/index.js`（零依赖，CDP 连 Canary 复用登录态）+ 项目 `.mcp.json` 注册；13 工具：一期店小秘 6（pool_status/collect/claim_and_verify/verify_drafts/edit_batch/cleanup_failed）+ 二期找品 4（collected_ids/draft_ids/src_search_1688/src_search_52hqb）+ 三期趋势 3（trend_autocomplete/trend_explore/trend_tiktok_status）全验收通过；仅剩分析/粗筛/眼睛/报告为 Agent 决策（认领/编辑/清理/草稿定位真实测试）；修改 mcp/index.js 后需 `/reload` 生效；调用超时已配 120s（requestTimeoutMs） |
+| **MCP server（v0.2.0 入库，2026-08-08 晚）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Canary 复用登录态）+ `lib/telegram-notify.js`（告警/截图，dedupeKey 跨进程防重）+ 项目 `.mcp.json` 注册（**相对路径 `mcp/index.js` + cwd `.`**，跨平台）；13 工具全验收通过；修改 mcp/index.js 或 .mcp.json 后需 `/reload` 生效；调用超时 120s（requestTimeoutMs）；**Windows 部署：install.ps1 2b 节装 pi-mcp-adapter + 校验 mcp/lib/.mcp.json + 配置 settings.json 的 pi-browser-use（existing/9222）**；preflight.sh 已加 Windows NSSM 服务自愈分支（禁 nohup 双 daemon） |
 | collector agent | 配置在 reactor | 模型 opencode-go/deepseek-v4-flash，**maxDuration 2h（7200s）**，thinkingLevel=medium（用户确认保持；实测运行值 high，opencode-go 级别映射所致，接受现状不再调），扩展：pi-browser-use + progress-notify + inspect-images |
 | inspect-images 扩展 | ✅ A+D 优化已落地（2026-08-07 晚） | 内部做筛选决策，content 只返回精简结论（通过/拦截/缺少），完整 URL 在 details；主 agent 不再背负逐张 JSON，缓解上下文膨胀 |
 | Telegram sink | chatId 8149146398 | token 存 /reactor secret |
@@ -25,7 +25,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 - bot token / API keys：`~/.pi-reactor/credentials.json`、`~/.pi/agent/auth.json`（不写入任何文档）
 - 登录态：Canary 专用 profile（~/.chrome-agent），店小秘/52HQB/1688 已登录持久
-- **MCP：项目 `.mcp.json` 注册 3c-helper server（mcp/index.js，零凭证——登录态全靠 CDP 复用）**；pi-mcp-adapter 扩展（settings.json 已启用）；改配置/代码后 `/reload` 生效
+- **MCP：项目 `.mcp.json` 注册 3c-helper server（相对路径 `mcp/index.js` + `cwd: "."`，依赖 agent 以项目目录为 cwd；`lib/telegram-notify.js` 已入库）**；pi-mcp-adapter 扩展（settings.json 已启用；Windows 由 install.ps1 2b 安装）；改配置/代码后 `/reload` 生效
 - 火山 volcengine-ark：**已停用（2026-08-08）**——provider 已从 ~/.pi/agent/models.json 移除（备份 models.json.bak-*-pre-remove-volc）；vision-inspect 扩展已迁移到 opencode-go / minimax-m3（anthropic-messages 端点 opencode.ai/zen/go/v1/messages，x-api-key 认证，凭证走 ctx.modelRegistry.getProviderAuth），改后需 /reload 生效。不要再新增火山依赖
 
 ## 任务模型（4 类，软目标）
@@ -55,7 +55,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 ## 待办（详见 TODO.md）
 
 - ✅ 认领编辑收尾（剩余件）已由 60 件全链路任务消化（2026-08-08）
-- 🟡 Windows 跨平台：✅ 代码+脚本已完成且修复（2026-08-08：install.ps1/register-services.ps1 七处修复 + update.ps1 新增 + v0.1.0 tag 已推）——**真机验收待执行**（方案见 DEPLOYMENT-WINDOWS.md）
+- 🟡 Windows 跨平台：✅ **v0.2.0 交付基线已完成**（2026-08-08 晚：MCP 全量合并 main+推送、.mcp.json 相对路径、install.ps1 MCP 三件套、preflight Windows 分支、客户手册 `docs/客户使用说明.md`；v0.1.0 作历史不含 MCP）——**真机验收待执行**（方案见 DEPLOYMENT-WINDOWS.md）
 - 🟡 规模化验证：60 件/批已验证（1.35min/件含风控异常）；1000 件/天仍需分批+cron+日预算决策
 - 🟢 部署包 / 规模化 cron：Windows 部署方案已定稿（DEPLOYMENT-WINDOWS.md，v0.1.0 基线已推）；规模化 cron（60 件/批已验证，1000 件/天 = 分批+cron+日预算决策）待用户决策
 

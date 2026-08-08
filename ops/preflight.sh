@@ -17,12 +17,34 @@ fi
 REACTOR="$HOME/.pi/agent/npm/node_modules/.bin/pi-reactor"
 errors=()
 
+# ---- 平台检测（Windows 用 NSSM 服务管理，自愈方式不同）----
+IS_WINDOWS=false
+case "$OSTYPE" in
+  msys*|mingw*|cygwin*|win32*) IS_WINDOWS=true ;;
+esac
+
 # 1. Chrome 检查（不可自动修复）
 curl -s --connect-timeout 2 localhost:9222/json/version | grep -q Browser 2>/dev/null || errors+=("Chrome 9222 不可达（需手动启动工作浏览器）")
 
 # 2. Reactor 检查 + 自愈
 reactor_ok=false
-if "$REACTOR" status >/dev/null 2>&1; then
+if [ "$IS_WINDOWS" = true ]; then
+  # Windows：daemon 由 NSSM 服务管理。只重启服务，禁止手动 nohup 拉起
+  # （会与 NSSM 双 daemon 竞争，重演双 bridge getUpdates Conflict 事故）。
+  svc=$(powershell.exe -NoProfile -Command "(Get-Service pi-reactor -ErrorAction SilentlyContinue).Status" 2>/dev/null | tr -d '\r\n')
+  if [ "$svc" = "Running" ]; then
+    reactor_ok=true
+  else
+    powershell.exe -NoProfile -Command "Start-Service pi-reactor -ErrorAction Stop" >/dev/null 2>&1
+    sleep 3
+    svc=$(powershell.exe -NoProfile -Command "(Get-Service pi-reactor -ErrorAction SilentlyContinue).Status" 2>/dev/null | tr -d '\r\n')
+    if [ "$svc" = "Running" ]; then
+      reactor_ok=true
+    else
+      errors+=("pi-reactor NSSM 服务不可用（Get-Service pi-reactor 检查；日志见项目目录 logs\\daemon-stderr.log）")
+    fi
+  fi
+elif "$REACTOR" status >/dev/null 2>&1; then
   reactor_ok=true
 else
   # 2a. 尝试重启 daemon
