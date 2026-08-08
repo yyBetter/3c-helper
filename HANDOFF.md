@@ -62,15 +62,12 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - 用户 Telegram 可随时发指令/查进度（bot 桥白名单）
 - 凭证绝不写入对话/文档
 
-## 版本锁定（D11 修复）
+## 环境自愈机制（D11 修复）
 
-| 组件 | 已知可用版本 | 检查命令 |
-|---|---|---|
-| pi-coding-agent | 0.84.1 | `pi --version` |
-| Node.js | v22.23.2 | `node --version` |
-
-- pi 自动更新可能导致 MODULE_NOT_FOUND。**不要自动更新 pi**，手动升级前先跑 `bash ops/restore-env.sh` 验证环境。
-- 崩溃后一键恢复：`bash ops/restore-env.sh`（重装已知版本 + 重启 daemon）
+- **preflight 自愈**：每次任务前 `ops/preflight.sh` 检查 Chrome + reactor。reactor 不可达时自动重启 daemon；MODULE_NOT_FOUND 时自动重装 pi 并重启。Chrome 不可达无法自动修复，报错给用户。
+- **手动修复**：`bash ops/restore-env.sh`（重装 pi 当前/最新版 + 重启 daemon）。升级 pi 后也可用此脚本验证。
+- **可以升级 pi**：`pi update self` 或 `npm install -g @earendil-works/pi-coding-agent`。升级后跑一个测试任务验证；如果崩了，preflight 会自动重装修复，或手动跑 restore-env.sh。
+- **不锁定版本**：修复时装当前/最新版，不回滚旧版本。MODULE_NOT_FOUND 的根因是依赖链接断裂，不是版本问题。
 
 ## 故障排查（2026-08-07 实战）
 
