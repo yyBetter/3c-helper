@@ -103,3 +103,9 @@
 - ✅ **正解**：`+chat-list --as user --types=p2p` 找到与 lark-cli 机器人（cli_aafd791dd6389bb7 / 「shawn的飞书 CLI」）的 p2p chat_id `oc_24b04868a495c49a2d87be0d126a8ba5` → `+chat-messages-list --chat-id <oc_…> --as bot --order desc`
 - chat_id 已持久化到 `feishu-trigger-state.json.poll_chat_id`，后续轮询直接复用，勿再重复摸索
 - 判定新指令：sender.sender_type=user 且 sender.id=授权 openId，且 message_position > 游标（bot 自己发的报告 sender_type=app，必须排除）
+
+## 2026-08-09 14:16 · 断点检查判据要看 report_sent，不只看 reports.md
+- 现象：14:00「完整目标 10」在 WorkBuddy 对话直发完成，报告已写入 reports.md，但 `report_sent=false`——飞书通道漏推，用户手机端看不到结果。
+- 旧判据「reports.md 无本次报告才补发」会误判为"已汇报"，导致漏推永远补不上。
+- **修正判据**：`status=completed` 时，`reports.md 有报告` 与 `report_sent=true` 需**同时满足**才算已汇报；只要 `report_sent=false` 就补推飞书（补推前先 `dxm_pool_status` 只读核对数字仍真实，再推），推完原子写 `report_sent=true`。
+- 补推不违反「无新指令静默结束」——该约束针对无意义噪音，未送达的任务报告属于 AGENTS.md 交互模型的强制汇报项。
