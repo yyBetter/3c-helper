@@ -28,10 +28,13 @@
 - 和另一条教训说的是同一件事吗？
 - 是 -> 合并为一条
 
-### 3. 读最近 5 个 reactor run（用 reactor_runs 工具）
+### 3. 查最近的运行失败（WorkBuddy 自动化运行历史 + 项目日志）
 
-- **只关注 failed/interrupted 的 run**
-- 对失败的 run：读 session 日志最后 20 行（`~/.pi/agent/sessions/` 下对应 sessionId 的 .jsonl 文件），找失败原因
+> 原 pi 时代的 `reactor_runs` 工具与 `~/.pi/agent/sessions/` 已随 pi 切流删除，改用 WorkBuddy 自动化运行历史。
+
+- **只关注 failed/interrupted 的运行**
+- 失败来源：WorkBuddy 自动化运行历史（飞书轮询 / 每日趋势两个自动化）
+- 对失败的运行：找失败原因（出错消息 / 超时 / 非零退出）
 - 判断：这是新类型的失败（experience.md 里没有的教训）还是已知的？
 - 新失败 -> 提炼为 1-3 行教训追加到 experience.md
 - 已知失败 -> 不重复
@@ -49,7 +52,7 @@
 
 ### 6. 推送报告
 
-通过 progress_notify（mode=report）推送整理摘要：
+整理摘要写入 reports.md 并推送飞书（经 scripts/feishu-report.mjs）：
 ```
 🌙 记忆整理完成
 - 归档 X 条 | 精简 Y 条 | 新增 Z 条教训

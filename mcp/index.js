@@ -18,7 +18,7 @@ import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sendTelegramMessage, sendTelegramPhoto } from "../lib/telegram-notify.js";
+import { sendFeishuMessage, sendFeishuPhoto } from "../lib/feishu-notify.js";
 import { storesConfigStatus, claimVerified, cleanupCleared, deltaBeforeAfter, deltaAfterBefore } from "../lib/mcp-verify.js";
 import { buildEditBatchExpression } from "../lib/edit-batch.js";
 
@@ -595,9 +595,9 @@ const TOOLS = [
     description:
       "1688 搜索提取候选（只读，无副作用）。内部用 GBK 表单提交法搜索（UTF-8 直构会乱码），提取结果页商品卡片并标准化链接，按 offerId 去重。" +
       "返回 items：{url(标准 detail.1688.com/offer/<id>.html), title, img(主图), price(最低档)}。" +
-      "用途：找品环节第一步（趋势关键词 → 候选池）；Agent 随后用 inspect_images 眼睛筛选，再用 dxm_collect 提交。" +
+      "用途：找品环节第一步（趋势关键词 → 候选池）；Agent 随后用自身多模态视觉看 img 主图做眼睛筛选，再用 dxm_collect 提交。" +
       "参数 excludeIds：已采 offerId 列表（dxm_collected_ids 预取）→ 机械过滤；同主图近重复只留第一条。" +
-      "⚠️ 搜索风控：单次调用 1 页；连续换关键词间隔 ≥30s、并行 ≤2 标签。检测到滑块后工具会在返回 blocked=true 前自动发送 Telegram 独立告警+截图，10min 去重；禁止自动拖动，可改用详情页相关区或 52HQB。",
+      "⚠️ 搜索风控：单次调用 1 页；连续换关键词间隔 ≥30s、并行 ≤2 标签。检测到滑块后工具会在返回 blocked=true 前自动发送飞书独立告警+截图，10min 去重；禁止自动拖动，可改用详情页相关区或 52HQB。",
     inputSchema: {
       type: "object",
       properties: {
@@ -645,7 +645,7 @@ const TOOLS = [
         })()`);
         if (risk.punish || risk.slider || risk.prompt) {
           // 先发文字告警，再尝试截图；即使截图或后续 Agent 断线，用户也已收到独立消息。
-          const alert = await sendTelegramMessage({
+          const alert = await sendFeishuMessage({
             text: [
               '🚧 需要人工处理',
               '1688 搜索触发滑块验证。',
@@ -660,7 +660,7 @@ const TOOLS = [
           if (alert.ok && alert.sent) {
             try {
               const screenshot = await cdpCall(ws, 'Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
-              photo = await sendTelegramPhoto({
+              photo = await sendFeishuPhoto({
                 base64: screenshot.data,
                 caption: '1688 滑块验证页面 · 请在工作浏览器手动完成',
                 dedupeKey: '1688-slider-photo',
@@ -682,8 +682,8 @@ const TOOLS = [
             alertStatus: alert.sent ? 'sent' : alert.deduped ? 'deduped' : 'failed',
             photoSent: Boolean(photo.sent),
             message: alert.ok
-              ? '1688 搜索风控触发（滑块验证码）；Telegram 已通知或处于去重冷却。请人工处理，或转 52HQB，10 分钟内勿自动重试。'
-              : '1688 搜索风控触发（滑块验证码）；Telegram 告警发送失败：' + String(alert.error || 'unknown') + '。请立即人工处理或转 52HQB。',
+              ? '1688 搜索风控触发（滑块验证码）；飞书已通知或处于去重冷却。请人工处理，或转 52HQB，10 分钟内勿自动重试。'
+              : '1688 搜索风控触发（滑块验证码）；飞书告警发送失败：' + String(alert.error || 'unknown') + '。请立即人工处理或转 52HQB。',
           };
         }
         // 4) 提取 + 翻页
@@ -737,7 +737,7 @@ const TOOLS = [
     name: "src_search_52hqb",
     description:
       "52HQB 搜索提取候选（只读，无副作用）。读取 NUXT 数据（一次 60 条/页），返回 {id, url, title, img, price, isCopyright}。" +
-      "用途：找品环节 1688 的补充通道（或 1688 风控时的替代）；Agent 随后用 inspect_images 眼睛筛选；52HQB 采集走详情页按钮（dxm_collect 不支持 52HQB 链接）。" +
+      "用途：找品环节 1688 的补充通道（或 1688 风控时的替代）；Agent 随后用自身多模态视觉看主图做眼睛筛选；52HQB 采集走详情页按钮（dxm_collect 不支持 52HQB 链接）。" +
       "参数 excludeIds：已采 52HQB 商品 ID 列表 → 机械过滤；isCopyright=1 已在工具内标记（IP 风险，Agent 应拒绝）；同主图去重。" +
       "⚠️ 翻页 SPA 更新（li.ant-pagination-item），间隔 ≥2s。",
     inputSchema: {
