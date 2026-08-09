@@ -75,4 +75,4 @@
 - ⚠️ 52HQB 分页选择器是 `li.ant-pagination-item`（旧记录写成 a 有误，已修正）
 - 52HQB：优先 NUXT 数据（含 isCopyright），DOM 兜底
 - 52HQB：分页是 antd Pagination（SPA 刷新 NUXT 数据）；列表页点击卡片开新标签，用完即关
-- 眼睛筛选（inspect_images）输入主图 URL：1688 用 `img.main-img` src，52HQB 用 `imageUrl`（原图更清晰）
+- 眼睛筛选（Agent 原生多模态视觉）输入主图 URL：1688 用 `img.main-img` src，52HQB 用 `imageUrl`（原图更清晰）；Agent 直接查看主图判 通过/拦截

@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
   "deliveryVersion": "0.2.1",
+  "runtime": {
+    "engine": "WorkBuddy",
+    "channel": "feishu",
+    "note": "2026-08-09 迁移：交互通道 Telegram → 飞书，执行引擎 pi-reactor → WorkBuddy。MCP 注册在用户级 ~/.workbuddy/mcp.json（无前导点；.mcp.json 是 WorkBuddy connector-proxy 聚合文件，勿动）；当前为绝对路径，换机需改。飞书目标会话在 ignored 的 config/feishu.local.json。"
+  },
   "mcp": {
     "serverName": "3c-helper",
     "serverVersion": "0.2.1",
@@ -10,70 +15,44 @@
     "node": {
       "minVersion": "22.19.0"
     },
-    "piExtensions": [
+    "hostTools": [
       {
-        "name": "pi",
-        "version": "0.84.1",
-        "note": "npm 全局 @earendil-works/pi-coding-agent，install 按此版本安装并校验"
+        "name": "lark-cli",
+        "note": "飞书消息收发依赖本机已登录的 lark-cli（WorkBuddy 飞书连接器自带）；仅需 im:message.send_as_bot scope，零凭证写入仓库"
       },
       {
-        "name": "pi-reactor",
-        "version": "0.2.2",
-        "note": "必须含 dist/cli.js（bridge 以 node 直接运行该入口）"
-      },
-      {
-        "name": "@amaster.ai/pi-browser-use",
-        "version": "0.1.7",
-        "note": "collector 浏览器工具，必需"
-      },
-      {
-        "name": "pi-mcp-adapter",
-        "version": "2.21.0",
-        "note": "MCP 配置加载器，MCP 工具必需"
+        "name": "Chrome (CDP)",
+        "note": "店小秘/1688/52HQB 操作复用外部启动的 Chrome 调试端口 localhost:9222 的登录态"
       }
     ],
     "files": [
       "AGENTS.md",
-      "bot/bridge.js",
-      "bot/format.js",
-      "extensions/progress-notify.js",
-      "extensions/inspect-images.js",
       "knowledge/defaults/editing_rules.md",
       "knowledge/defaults/sourcing_rules.md",
       "knowledge/defaults/store_profiles.md",
       "knowledge/defaults/descriptions/示例店铺.md",
-      "ops/preflight.sh",
-      "scripts/install.ps1",
-      "scripts/update.ps1",
-      "scripts/register-services.ps1",
       "scripts/init.mjs",
       "scripts/check.mjs",
-      "scripts/verify-upgrade.mjs",
-      ".mcp.json",
+      "scripts/feishu-report.mjs",
       "mcp/index.js",
-      "lib/telegram-notify.js",
-      "lib/bridge-core.js",
+      "lib/feishu-notify.js",
+      "lib/task-parse.js",
       "lib/mcp-verify.js",
       "lib/edit-batch.js",
-      "lib/upgrade-verify.js",
       "release-manifest.json",
       "config/stores.json",
       "package.json",
       "scripts/privacy-patterns.json",
       "lib/privacy-scan.js",
-      "lib/description.js",
-      "scripts/verify-runtime.mjs"
+      "lib/description.js"
     ],
     "tests": [
-      "tests/bridge-contract.test.mjs",
       "tests/edit-batch.test.mjs",
+      "tests/feishu-notify.test.mjs",
       "tests/init-contract.test.mjs",
       "tests/mcp-contract.test.mjs",
       "tests/privacy-scan.test.mjs",
-      "tests/runtime-verify.test.mjs",
-      "tests/slider-alert.test.mjs",
-      "tests/upgrade-contract.test.mjs",
-      "tests/windows-static.test.mjs"
+      "tests/task-parse.test.mjs"
     ]
   }
 }

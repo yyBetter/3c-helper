@@ -1,5 +1,7 @@
 # 店小秘操作 SOP
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_evaluate_script` / `browser_list_network_requests` 等）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。店小秘 6 环节已由 `dxm_*` MCP 工具覆盖（底层仍是真实 Chrome，经 CDP），**勿调用 `browser_*`**。本文件为 `dxm_*` 失效时的兑底排查文档。
+
 > ⚠️ **已 MCP 工具化（2026-08-08）**：采集/认领/编辑/清理/草稿定位/池子状态走 mcp/index.js 的 6 个 dxm_* 工具，本文件为**兑底排查文档**（工具失效/接口变更时使用）。
 
 > 采集入口 + 认领编辑主战场。2026-08-06/07 实测提炼。

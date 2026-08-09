@@ -10,6 +10,9 @@ current_task.json
 #   - 新客户部署：运行 `node scripts/init.mjs`（写入 stores.local.json）或手工复制模板并替换值
 # 加载优先级：stores.local.json 存在则用之；否则回退 stores.json 模板（此时写环节必须被 placeholder 门禁拦截）。
 config/stores.local.json
+config/feishu.local.json
+.feishu-tmp/
+feishu-trigger-state.json
 *.token
 *secret*
 .env
@@ -18,6 +21,13 @@ config/stores.local.json
 *.key
 *.p12
 knowledge/local/
+
+# ===== 项目级本地运行态（agent 记忆 / 自动化运行态，含真实标识，禁止入库）=====
+# .workbuddy/memory/：Agent 工作记忆（每日日志含飞书 chat_id / shopId / 折扣 ID 等真实标识）
+# .workbuddy/automations/：自动化运行态目录（孤儿 runtime 记忆，非交付物）
+# 二者均为本机生成、含真实标识，绝不进分发仓库；项目级 skill（.workbuddy/skills/）可正常纳版，不在此忽略。
+.workbuddy/memory/
+.workbuddy/automations/
 
 # ===== 运行产物与日志 =====
 *.log

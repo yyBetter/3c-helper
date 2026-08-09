@@ -6,17 +6,16 @@
  *
  * 覆盖（全部离线，不依赖真实店小秘/浏览器写操作）：
  *   1. JS/MJS 语法（node --check，版本化集合 = tracked + 未忽略 untracked，D19）
- *   2. Shell 语法（bash -n ops/*.sh）
- *   3. JSON 可解析（package.json / .mcp.json / config/stores.json / release-manifest.json / privacy-patterns.json）
- *   4. 现有测试（node --test tests/*.test.mjs，含滑块告警测试）
- *   5. MCP stdio tools/list = 13（不调用任何真实写工具）
- *   6. 店铺配置门禁：tracked config/stores.json 必须为占位（fresh clone 写环节被拦）；
+ *   2. JSON 可解析（package.json / config/stores.json / release-manifest.json / privacy-patterns.json）
+ *   3. 现有测试（node --test tests/*.test.mjs，含飞书告警测试）
+ *   4. MCP stdio tools/list = 13（不调用任何真实写工具）
+ *   5. 店铺配置门禁：tracked config/stores.json 必须为占位（fresh clone 写环节被拦）；
  *      本机 config/stores.local.json（若存在）必须通过门禁（含描述文件存在且非空）
- *   7. Bridge 契约：SUGGESTED_BATCH=10、批次语义文本、TASK_RE、Windows 调用构造（execPath + cli.js）
- *   8. 版本口径一致：mcp/index.js === release-manifest === package.json === 0.2.1
- *   9. 隐私扫描（版本化集合，patterns 见 scripts/privacy-patterns.json；扫描全部文件含 tests/，不跳过）
- *   10. release-manifest requires.files 与 requires.tests 全部存在且被纳入版本；tests 集合须等于工作区 tests/*.test.mjs
- *   11. git diff --check
+ *   6. 任务解析契约：SUGGESTED_BATCH=10、批次语义文本、TASK_RE、飞书口径
+ *   7. 版本口径一致：mcp/index.js === release-manifest === package.json === 0.2.1
+ *   8. 隐私扫描（版本化集合，patterns 见 scripts/privacy-patterns.json；扫描全部文件含 tests/，不跳过）
+ *   9. release-manifest requires.files 与 requires.tests 全部存在且被纳入版本；tests 集合须等于工作区 tests/*.test.mjs
+ *   10. git diff --check
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
@@ -52,29 +51,20 @@ check("JS/MJS 语法（node --check 版本化 .js/.mjs）", () => {
 	}
 });
 
-// 2) Shell 语法
-check("Shell 语法（bash -n ops/*.sh）", () => {
-	const dir = join(ROOT, "ops");
-	for (const f of readdirSync(dir).filter((f) => f.endsWith(".sh"))) {
-		const r = spawnSync("bash", ["-n", join(dir, f)], { encoding: "utf8" });
-		if (r.status !== 0) throw new Error(`${f}:\n${(r.stderr || "").slice(0, 500)}`);
-	}
-});
-
-// 3) JSON 可解析
-check("JSON 可解析（package/.mcp/config/manifest/patterns）", () => {
-	for (const f of ["package.json", ".mcp.json", "config/stores.json", "release-manifest.json", "scripts/privacy-patterns.json"]) {
+// 2) JSON 可解析
+check("JSON 可解析（package/config/manifest/patterns）", () => {
+	for (const f of ["package.json", "config/stores.json", "release-manifest.json", "scripts/privacy-patterns.json"]) {
 		JSON.parse(readFileSync(join(ROOT, f), "utf8"));
 	}
 });
 
-// 4) 现有测试
+// 3) 现有测试
 check("现有测试（node --test tests/*.test.mjs）", () => {
 	const r = spawnSync(process.execPath, ["--test", "tests/*.test.mjs"], { cwd: ROOT, encoding: "utf8" });
 	if (r.status !== 0) throw new Error((r.stdout || "") + (r.stderr || "").slice(-2000));
 });
 
-// 5) MCP tools/list = 13（stdio 协议，无真实写操作）
+// 4) MCP tools/list = 13（stdio 协议，无真实写操作）
 check("MCP stdio tools/list = 13（serverInfo 版本）", () => {
 	const input =
 		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}\n' +
@@ -92,7 +82,7 @@ check("MCP stdio tools/list = 13（serverInfo 版本）", () => {
 	if (names !== expect13) throw new Error(`工具集不匹配: ${names}`);
 });
 
-// 6) 店铺配置门禁
+// 5) 店铺配置门禁
 check("店铺配置门禁（模板=占位 / 本地实例=就绪）", async () => {
 	const { storesConfigStatus } = await import("../lib/mcp-verify.js");
 	const opts = {
@@ -116,41 +106,37 @@ check("店铺配置门禁（模板=占位 / 本地实例=就绪）", async () =>
 	}
 });
 
-// 7) Bridge 契约
-check("Bridge 契约（批次/语义文本/指令/Windows 调用构造）", async () => {
-	const core = await import("../lib/bridge-core.js");
+// 6) 任务解析契约（飞书指令 → 任务描述）
+check("任务解析契约（批次/语义文本/指令识别/飞书口径）", async () => {
+	const core = await import("../lib/task-parse.js");
 	if (core.SUGGESTED_BATCH !== 10) throw new Error(`SUGGESTED_BATCH=${core.SUGGESTED_BATCH}，契约应为 10`);
 	if (!core.TASK_RE.test("今天完成 100 个")) throw new Error("TASK_RE 未命中「今天完成 100 个」");
 	if (!core.TASK_RE.test("继续")) throw new Error("TASK_RE 未命中「继续」");
 	if (core.TASK_RE.test("你好呀")) throw new Error("TASK_RE 误命中闲聊");
-	if (core.isBusyFromStatus("queue   1 pending · 0 running") !== true) throw new Error("pending>0 应为忙");
-	if (core.isBusyFromStatus("queue   0 pending · 1 running") !== true) throw new Error("running>0 应为忙");
-	if (core.isBusyFromStatus("queue   0 pending · 0 running") !== false) throw new Error("0/0 应为闲");
 	// 批次语义：本 run 只执行首批 ≤10，报告剩余；发「继续」才下一批（C14）
 	const task = core.buildTask("采集 200");
 	if (!/只执行首批最多 10 件/.test(task)) throw new Error("buildTask 缺首批 ≤10 语义");
 	if (!/报告/.test(task)) throw new Error("buildTask 缺报告剩余语义");
+	if (!/飞书/.test(task)) throw new Error("buildTask 缺飞书来源口径");
+	if (/Telegram/i.test(task)) throw new Error("buildTask 残留 Telegram 口径");
 	const hint = core.batchHintFor("采集 200");
 	if (!/只执行首批最多 10 件/.test(hint)) throw new Error("batchHintFor 缺首批 ≤10 语义");
 	if (core.batchHintFor("采集 5") !== "") throw new Error("batchHintFor 小数量不应有提示");
-	// Windows 调用构造：临时夹具模拟 pi-reactor npm 布局
-	const { mkdtempSync, writeFileSync, mkdirSync } = await import("node:fs");
+	// 状态原子写：tmp+rename，无残留
+	const { mkdtempSync, existsSync: exists, readFileSync: readF, rmSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
-	const fixture = mkdtempSync(join(tmpdir(), "reactor-fixture-"));
-	const pkgDir = join(fixture, "pi-reactor");
-	mkdirSync(join(pkgDir, "dist"), { recursive: true });
-	writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "pi-reactor", bin: { "pi-reactor": "./dist/cli.js" } }));
-	writeFileSync(join(pkgDir, "dist", "cli.js"), "#!/usr/bin/env node\n");
-	const reactorBin = join(fixture, ".bin", "pi-reactor");
-	const inv = core.buildReactorInvocation("win32", "C:\\node.exe", reactorBin, ["emit", "--task", "第一行\n第二行"]);
-	if (!inv || inv.shell) throw new Error("Windows 调用构造失败或仍用 shell");
-	if (inv.command !== "C:\\node.exe") throw new Error(`command 应为 execPath: ${inv.command}`);
-	if (!inv.args[0].endsWith("cli.js")) throw new Error(`args[0] 应为 dist/cli.js: ${inv.args[0]}`);
-	if (inv.args[3] !== "第一行\n第二行") throw new Error("多行 --task 未原样保留为单个 argv");
-	if (inv.args.some((a) => /\.cmd$/i.test(a))) throw new Error("参数中出现 .cmd——禁止 execFile 直跑 .cmd");
+	const dir = mkdtempSync(join(tmpdir(), "task-parse-check-"));
+	try {
+		const f = join(dir, "state.json");
+		core.saveStateAtomic(f, { last_msg_id: "om_x" });
+		if (JSON.parse(readF(f, "utf8")).last_msg_id !== "om_x") throw new Error("saveStateAtomic 写入内容不符");
+		if (exists(`${f}.tmp`)) throw new Error("saveStateAtomic 残留 .tmp");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
-// 8) 版本口径一致（0.2.1）
+// 7) 版本口径一致（0.2.1）
 check("版本口径一致（MCP server / manifest / package.json = 0.2.1）", () => {
 	const mcpSrc = readFileSync(join(ROOT, "mcp", "index.js"), "utf8");
 	const m = mcpSrc.match(/version:\s*"([^"]+)"/);
@@ -164,7 +150,7 @@ check("版本口径一致（MCP server / manifest / package.json = 0.2.1）", ()
 	if (v !== pkg.version) throw new Error(`mcp version ${v} ≠ package.json ${pkg.version}`);
 });
 
-// 9) 隐私扫描（版本化集合，issue 12：不整体跳过 tests/；patterns 只存哈希，候选 token 哈希比对）
+// 8) 隐私扫描（版本化集合，issue 12：不整体跳过 tests/；patterns 只存哈希，候选 token 哈希比对）
 check("隐私扫描（版本化文件无手机号/token/绝对用户路径/已知泄露标识）", () => {
 	const patterns = loadPrivacyPatterns(readFileSync(join(ROOT, "scripts", "privacy-patterns.json"), "utf8"));
 	const files = versionedFiles().map((f) => ({ path: f, text: readFileSync(join(ROOT, f), "utf8") }));
@@ -172,7 +158,7 @@ check("隐私扫描（版本化文件无手机号/token/绝对用户路径/已�
 	if (hits.length) throw new Error(hits.map((h) => `${h.file} → ${h.type}: ${h.fingerprint}`).join("; "));
 });
 
-// 10) release-manifest requires.files + requires.tests 全部存在且被纳入版本；tests 与工作区一致
+// 9) release-manifest requires.files + requires.tests 全部存在且被纳入版本；tests 与工作区一致
 check("release-manifest requires.files/requires.tests 存在且纳入版本（tests=工作区）", () => {
 	const manifest = JSON.parse(readFileSync(join(ROOT, "release-manifest.json"), "utf8"));
 	const versioned = new Set(versionedFiles());
@@ -189,7 +175,7 @@ check("release-manifest requires.files/requires.tests 存在且纳入版本（te
 	if (missing.length) throw new Error(missing.join("; "));
 });
 
-// 11) git diff --check
+// 10) git diff --check
 check("git diff --check（无空白错误）", () => {
 	const r = spawnSync("git", ["diff", "--check"], { cwd: ROOT, encoding: "utf8" });
 	if (r.status !== 0) throw new Error((r.stdout || "") + (r.stderr || ""));

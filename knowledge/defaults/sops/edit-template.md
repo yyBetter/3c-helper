@@ -1,5 +1,7 @@
 # 认领编辑 · 动作模板与 JS 回读
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_evaluate_script` / `browser_take_snapshot` 等）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。认领编辑已由 `dxm_*` MCP 工具覆盖（底层仍是真实 Chrome，经 CDP，页面 JS 注入填值），**勿调用 `browser_*`**。本文件为 `dxm_*` 失效时的兑底排查文档。
+
 > ⚠️ **已 MCP 工具化（2026-08-08）**：正常执行走 `dxm_claim_and_verify` / `dxm_verify_drafts` / `dxm_edit_batch` 工具（mcp/index.js），本文件为**兑底排查文档**（工具失效/接口变更时使用）。
 
 > 基于 `edit-page-map.md`（页面地图）的执行模板。认领编辑任务**必须按本模板执行**：
@@ -264,7 +266,7 @@ async function verifyAfterSave(dec) {
 0. 只读必要文件：AGENTS.md（已自动加载）+ experience.md（教训）+ dianxiaomi.md（认领配方）+ edit-template.md（编辑配方）+ store_profiles.md（店铺匹配）+ descriptions/<店铺>.md。其他文件（HANDOFF/TODO/reports/ARCHITECTURE）不需要读，不要浪费时间。
 1. 按 dianxiaomi.md「认领接口直调 + 批量店铺匹配」认领（规则表批量分类，待定件 LLM 一次判断）
 2. 按 edit-template.md「批量四段」编辑：草稿定位（固化步骤）→ 批量读（精简字段，结果写 /tmp 文件，上下文只留摘要）→ LLM 一次决策 N 件（只输出 JSON，无解释）→ 批量提交（标准脚本 window.__batchSave，**先 validateDecisions 入口校验**，提交中每件保存后立即 verifyAfterSave 回读）→ 整体回读只报差异
-3. 每阶段 progress_notify；最终报告 mode=report（固定结构 + 逐节点耗时）
+3. 每阶段 sendFeishuMessage（飞书进度）；最终报告经 scripts/feishu-report.mjs（固定结构 + 逐节点耗时）
 4. 单件异常记录继续，不中断；写后验证必做
 ```
 

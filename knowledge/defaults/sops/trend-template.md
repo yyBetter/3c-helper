@@ -1,5 +1,7 @@
 # 趋势 · 动作模板
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_wait_for` / `browser_list_network_requests` / `browser_get_network_request`）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。趋势数据读取已由 MCP 工具 `trend_explore` 覆盖（它内部监听页面自调 `widgetdata`，无需手动读 network），**勿调用 `browser_*`**。缺口：`trend_explore` 监听超时**无兜底降级**（方案 B 待授权，见 `tmp/migration-audit-2026-08-09.md` P0-1）。
+
 > ⚠️ **已部分 MCP 工具化（2026-08-08）**：扩词/explore 读取/登录墙探测走 `trend_autocomplete` / `trend_explore` / `trend_tiktok_status` 工具；本文件保留**分析逻辑/JS 解析细节**供 Agent 执行与排查。
 
 > 基于 `trend-page-map.md` 的执行模板。「更新趋势」任务**必须按本模板执行**。
@@ -15,7 +17,7 @@
 | 3 | autocomplete 扩词 | `/trends/api/autocomplete/<kw>` | JS fetch（免 token），strip 前缀解析 | 每个基础词拿前 5 建议，合并去重 |
 | 4 | 逐个词 explore + network 读数据 | explore URL 直构 | 导航 → 等渲染 → **network 请求读响应体**（主）或 JS 读 related queries DOM（辅） | 时间线逐周值（过滤 hasData）+ TOP/RISING 相关词 |
 | 5 | 分析 | — | 对比近 8 周 vs 前 8 周均值、峰值时间 | 上升词/新词/爆点 → 找品方向 |
-| 6 | 小报告 | Telegram 报告 | 结构：热点词 + 方向建议 + 特殊关注产品 | 喂给找品环节 |
+| 6 | 小报告 | 飞书报告 | 结构：热点词 + 方向建议 + 特殊关注产品 | 喂给找品环节 |
 
 ## JS 模板
 
@@ -34,7 +36,7 @@ async function ac(kw) {
 ### 2) explore + 数据读取（主路径：network 读 widgetdata 响应）
 
 ```js
-// 前置：页面已导航到 explore?geo=TW&q=<kw> 且数据已渲染（browser_wait_for 相关查询链接出现）
+// 前置：页面已导航到 explore?geo=TW&q=<kw> 且数据已渲染（browser_wait_for 相关查询链接出现）  ⚠️ browser_wait_for / browser_list_network_requests / browser_get_network_request 均是 pi-browser-use 工具，**WorkBuddy 无执行者**；trend_explore 已内置监听页面自调 widgetdata，正常无需手动读 network。监听超时**无兜底**（方案 B 待授权）
 // 1. browser_list_network_requests（resourceTypes=[xhr,fetch]）找 reqid：
 //    - widgetdata/multiline     → 时间线逐周数据（解析见下）
 //    - widgetdata/relatedsearches → 相关搜索 TOP/RISING（页面有 ENTITY 与 QUERY 两个）
@@ -95,7 +97,7 @@ const ratio = avg(last8) / Math.max(1, avg(prev8));
 // 峰值周：ts 中 v 最大的 3 周（新机型发布/节日爆点信号）
 ```
 
-## 报告结构（小报告，Telegram）
+## 报告结构（小报告，飞书）
 
 ```
 📊 趋势报告 · <日期>

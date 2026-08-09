@@ -1,5 +1,7 @@
 # 找品 · 动作模板与 JS 提取
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_wait_for` / `browser_evaluate_script` 等）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。找品搜索/提取已由 MCP 工具 `src_search_1688` / `src_search_52hqb` 覆盖（底层仍是真实 Chrome，经 CDP），**勿调用 `browser_*`**。缺口：52HQB 详情页「按钮采集」、1688 详情页「相关区补品」当前无 MCP 工具（方案 B 待授权，见 `tmp/migration-audit-2026-08-09.md` P0-1）。
+
 > ⚠️ **已部分 MCP 工具化（2026-08-08）**：搜索/提取/已采池预取走 `src_search_1688` / `src_search_52hqb` / `dxm_collected_ids` 工具；本文件保留**粗筛词表/眼睛筛选/GBK 编码说明**供 Agent 执行与排查。
 
 > 基于 `sourcing-page-map.md` 的执行模板。选品采集任务**必须按本模板执行**。
@@ -15,7 +17,7 @@
 | 1 | 确定关键词 | 趋势报告方向 | 直构编码 URL 开搜索页 | 趋势词 + 品类词（手机壳/iPad壳/耳机壳/挂件/手表壳） |
 | 2 | 批量提取 | 1688：`a.search-offer-wrapper`；52HQB：NUXT goodList | **JS 一次提取**（模板见下） | 链接+标题+主图 URL 三元组列表 |
 | 3 | 标题粗筛 + **已采 ID 对照** | sourcing_rules 过滤标准 + 步骤 0.5 的 ID 池 | JS/文本过滤 | 排除词→拒；目标词缺失→拒；IP 词→拒；**ID 在已采池 → 拒** |
-| 4 | 眼睛筛选 | inspect_images | 主图 URL 批量（1-10 张/次） | 只留：3C 配件类、风格符合、清晰、无 IP、审美 ≥ 3。**新版返回已精简**：content 只给 通过/拦截/缺少 三行结论，不再有逐张 JSON；拦截项按传入序号标注原因；通过的 = 传入列表减拦截项；details 里有 passedUrls/blocked 完整数据 |
+| 4 | 眼睛筛选 | Agent 原生多模态视觉 | 主图 URL 直接查看（1-10 张/次，Agent 自己看图，零外部 API 成本） | 只留：3C 配件类、风格符合、清晰、无 IP、审美 ≥ 3。Agent 直接对每张主图判 通过/拦截 并标注原因（类型=手机/其他→拦截；IP风险=是→拦截；审美<3→拦截）；通过的 = 传入列表减拦截项 |
 | 5 | 提交采集 | acquisition-template | 1688 链接标准化后走链接采集；52HQB 走详情页按钮 | 通过筛选的链接 |
 | 6 | 回读核对 | acquisition-template §4 | 计数增量 + 抽验 3-5 件 | 成功/失败/去重数进报告 |
 
@@ -164,6 +166,6 @@ pageEl?.click();
 ## 效率铁律
 
 - 提取/粗筛/翻页全 JS 一次完成（browser_evaluate_script），禁止逐件快照
-- 眼睛筛选按批 10 张一次（inspect_images），只筛通过标题粗筛的
+- 眼睛筛选按批 10 张一次（Agent 原生多模态视觉，直接看图），只筛通过标题粗筛的
 - 页面标签用完即关（1688/52HQB 各 1 个 tab 循环复用，不累积）
 - 发现新页面结构/新坑 → 写回 sourcing-page-map.md 踩坑区

@@ -1,5 +1,7 @@
 # 趋势页 · 页面地图
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_list_network_requests` / `browser_get_network_request`）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。趋势数据读取已由 MCP 工具 `trend_explore` 覆盖（它内部监听页面自调 `widgetdata`，无需手动读 network），**勿调用 `browser_*`**。缺口：`trend_explore` 监听超时**无兜底降级**（方案 B 待授权，见 `tmp/migration-audit-2026-08-09.md` P0-1）。
+
 > 谷歌趋势（台湾） + TikTok 创意中心。2026-08-07 全局测绘（API 路径实测 + 登录墙确认）。
 > 执行前读本地图 + `trend-template.md`。
 
@@ -42,7 +44,7 @@
 **页面自身加载时调 widgetdata 全部 200**（实测 multiline/comparedgeo/relatedsearches×2 均 200；手动 fetch 同样 URL 却 429——绑定页面会话）。因此：
 
 1. 直构 `explore?geo=TW&q=<kw>` → 等页面渲染完（related queries 链接出现）
-2. `browser_list_network_requests`（resourceTypes=xhr/fetch）找 `widgetdata/multiline`（时间线逐周）、`widgetdata/relatedsearches`（TOP/RISING 相关搜索）、`widgetdata/comparedgeo`（地区）的 reqid
+2. `browser_list_network_requests`（resourceTypes=xhr/fetch）找 `widgetdata/multiline`（时间线逐周）、`widgetdata/relatedsearches`（TOP/RISING 相关搜索）、`widgetdata/comparedgeo`（地区）的 reqid  ⚠️ `browser_list_network_requests` / `browser_get_network_request` 是 pi-browser-use 工具，**WorkBuddy 无执行者**；`trend_explore` 已内置监听页面自调 widgetdata 响应，正常无需手动读 network。监听超时**无兜底**（方案 B 待授权）
 3. `browser_get_network_request` 读响应体 → strip JSONP 前缀 → JSON 解析
 
 数据形态（已实测）：
@@ -66,7 +68,7 @@
 2. 未登录 → **按 AGENTS.md 趋势异常策略**：记录「该来源拿不到」→ 跳过 TikTok 继续谷歌趋势，不硬闯登录
 3. 首次人工登录一次后（Canary profile 持久），后续可读：
    - 登录后趋势数据 URL 形态（待登录后补测，写入本文件）
-4. 需要人工登录时：浏览器停在登录页 → progress_notify 通知用户 → 超时未登录记入日志
+4. 需要人工登录时：浏览器停在登录页 → sendFeishuMessage（飞书）通知用户 → 超时未登录记入日志
 
 ## 关键词范围（AGENTS.md 定）
 

@@ -1,5 +1,7 @@
 # 店小秘站点草稿编辑页 · 页面地图
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_evaluate_script` / `browser_click_at` / `browser_press_key`）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。店小秘编辑已由 MCP 工具 `dxm_edit_batch` 覆盖（底层仍是真实 Chrome，经 CDP，页面 JS 注入填值），**勿调用 `browser_*`**。缺口：antd 下拉「真实点击」兜底（原 `browser_click_at`）当前无 MCP 工具——`dxm_edit_batch` 暂走 JS 注入；真实点击兜底待补 `clickByText` 接 `dxm_edit_batch`（方案 B 待授权，见 `tmp/migration-audit-2026-08-09.md` P0-1）。
+
 > 一次性测绘（2026-08-07），之后编辑任务**直接按本地图定位控件**，不再大快照找控件。
 > 测绘对象：`https://www.dianxiaomi.com/web/shopeeSite/edit?id=<site_draft_id>`（示例 id=33396843227740529，实测页 96 变种行）。
 > 全部选择器均经 JS 查询验证存在。本文件只读测绘，不含任何值修改。
@@ -30,7 +32,7 @@ function setVal(el, v) {
 ### 1.2 antd 下拉触发（关键坑）
 
 - **JS `dispatchEvent`（mousedown/click/keydown）无法打开 antd 下拉**（React 合成事件不响应），实测无效
-- **必须真实点击**：`browser_evaluate_script` 取坐标（`getBoundingClientRect`）→ `browser_click_at` 点击 → 下拉出现
+- **必须真实点击**：`browser_evaluate_script` 取坐标（`getBoundingClientRect`）→ `browser_click_at` 点击 → 下拉出现  ⚠️ `browser_click_at` / `browser_evaluate_script` 是 pi-browser-use 工具，**WorkBuddy 无执行者**；`dxm_edit_batch` 暂走页面 JS 注入填值，antd 下拉「真实点击」兜底待补 `clickByText` 接 `dxm_edit_batch`（方案 B 待授权，见 migration-audit P0-1）
 - 关闭下拉：`Escape`（browser_press_key）
 - 下拉选项统一结构：`.ant-select-dropdown .ant-select-item-option`（点击即选中）
 
@@ -167,7 +169,7 @@ rows.forEach((tr, i) => {
 
 ## 3. 踩坑记录（本次测绘发现）
 
-1. **antd 下拉无法用 JS 事件打开**：dispatchEvent(mousedown/click/keydown) 全部无效，必须 `browser_click_at` 真实点击坐标。已实测（商品种类/品牌/类目均如此）
+1. **antd 下拉无法用 JS 事件打开**：dispatchEvent(mousedown/click/keydown) 全部无效，必须 `browser_click_at` 真实点击坐标。已实测（商品种类/品牌/类目均如此）  ⚠️ `browser_click_at` 是 pi 工具，**WorkBuddy 无执行者**；`dxm_edit_batch` 暂走 JS 注入，真实点击兜底待方案 B
 2. **适用手机品牌下拉是隐藏的**（容器 opacity:0），真正控件是旁边的「请选择或自定义输入」框——不要试图点下拉
 3. **label 匹配歧义**：「品牌」includes 命中 2 个 form-item（品牌/适用手机品牌），必须精确匹配
 4. **折扣活动按店铺过滤**：当前店铺是潮殼系店铺时，弹窗只有潮殼系活动、无彩家系活动——彩家店商品需在彩家店铺上下文中操作

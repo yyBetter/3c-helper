@@ -1,5 +1,7 @@
 # 采集 · 动作模板与 JS 回读
 
+> ⚠️ **执行方说明（2026-08-09 迁移后）**：本文 `browser_*`（`browser_fill` 等）是 **pi 时代 `pi-browser-use` 工具名**，**WorkBuddy 下已不存在、也未装任何浏览器技能**。采集已由 MCP 工具 `dxm_collect` / `dxm_pool_status` 覆盖，**勿调用 `browser_*`**。缺口：52HQB 详情页「按钮采集」当前无 MCP 工具（方案 B 待授权，见 `tmp/migration-audit-2026-08-09.md` P0-1）；52HQB 候选改走 `src_search_52hqb`。
+
 > ⚠️ **已 MCP 工具化（2026-08-08）**：正常执行走 `dxm_collect` / `dxm_pool_status` 工具（mcp/index.js），本文件为**兑底排查文档**（工具失效/接口变更时使用）。
 
 > 基于 `acquisition-page-map.md` 的执行模板。采集任务**必须按本模板执行**。
@@ -16,7 +18,7 @@
 | 步 | 动作 | 定位（地图节） | 操作 | 填什么 |
 |---|---|---|---|---|
 | 0 | 基线计数 | 采集箱 tabs / count.json | JS 读 `count.json` 或 tab 文本 | `baseline.all` / `baseline.no` 记入任务上下文 |
-| 1 | 填链接 | 链接 textbox | setVal（textarea 原生 setter + input 事件）或 browser_fill | **每行一个**，只放通过标题粗筛 + 眼睛筛选的链接（1688 用 sourcing-template 标准化的 `detail.1688.com/offer/<id>.html`；52HQB 不支持链接采集，走详情页按钮） |
+| 1 | 填链接 | 链接 textbox | setVal（textarea 原生 setter + input 事件）或 browser_fill | **每行一个**，只放通过标题粗筛 + 眼睛筛选的链接（1688 用 sourcing-template 标准化的 `detail.1688.com/offer/<id>.html`；52HQB 不支持链接采集，走详情页按钮）  ⚠️ `browser_fill` 是 pi 工具，WorkBuddy 无；52HQB 详情页「按钮采集」当前也无 MCP 工具（`src_collect_52hqb` 待补，方案 B 待授权），该通道暂不可用，52HQB 候选改走 `src_search_52hqb` |
 | 2 | 提交 | 开始采集按钮 | 文本过滤定位 → 点击 | — |
 | 3 | 异步等待 | — | **不阻塞**：先做其他渠道/直接轮询；轮询 `POST /api/checkProcess.json {uuid}`（uuid 从 `POST /api/crawl/crawl.json {urls,repeatCheck:1,oneKeyPubliush:""}` 响应 data 拿） | 间隔 3-5s，最多 ~120s；code=0 完成。**多渠道时最后统一回读，禁止逐渠道等完再走**（run #39 实测：1688 提交后直接转 52HQB，回读一次性核对增量） |
 | 4 | 计数回读 | count.json / tabs | JS 调 count.json 或切 tab 读文本 | 对比增量：`no` 增 ≈ 成功数；`FAILED_TAB` 增 = 失败数 |
