@@ -63,6 +63,21 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 - 查状态：看飞书进度消息 / 报告卡片；本地 `current_task.json` 看跨批进度
 - 页面地图：knowledge/defaults/sops/*-page-map.md
 
+## Skills 索引（.workbuddy/skills/，任务时按需加载）
+
+| Skill | 用途 | 触发时机 |
+|---|---|---|
+| `resume-task` | 断点检查（三分支判定） | 任何采集/认领/编辑/完整目标任务开始前**必做** |
+| `onboard-stores` | 店铺初始化/追加引导 | 首次部署 / 新增店铺 / 重对选品逻辑 |
+| `ensure-work-browser` | 工作浏览器 9222 探活/启动/登录态 | MCP 报「9222 不可达」/ 登录失效 / 用户要求启动浏览器 |
+| `run-trend-update` | 更新趋势任务编排（扩词/explore/分析/小报告） | 「更新趋势」指令 / 每日 9:00 定时 |
+| `run-collection` | 选品采集 N 编排（找品/粗筛/眼睛/采集/回读） | 「采集 N」「采 N」指令 |
+| `run-claim-edit` | 认领编辑 N 编排（匹配/认领/定位/编辑/回读） | 「认领 N」「编辑 N」「认领 N 编辑 N」指令 |
+| `run-full-goal` | 完整目标 N 顶层编排（两阶段 + 跨批进度 + 批次契约） | 「完整目标 N」「今天完成 N 个」「目标 N」指令 |
+| `memory-dream` | 记忆整理（experience.md 去重/归档/报告） | 每天 00:15 定时 / 用户说「整理记忆」 |
+
+> 依赖关系：`run-full-goal` → `run-collection` + `run-claim-edit` →（共用）`resume-task`。SOP/地图/template 仍是操作细节权威源（sops.md 索引），skill 只做任务级编排。
+
 ## 待办（详见 TODO.md）
 
 - ✅ 迁移切流完成：飞书 + WorkBuddy 取代 Telegram + pi-reactor；删除全部 pi 专属代码（bot/extensions/ops/.pi/）
