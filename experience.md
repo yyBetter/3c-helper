@@ -67,10 +67,13 @@
 - **非手机壳类目保留**：表壳/挂绳/耳机壳等非 100490 类目不改类目、不推 100488 品牌属性。仅 100490 手机壳需类目修正。
 - **100275 = 移动镜头（廣角鏡頭）类目（2026-08-08 实测）**：采集来的手机壳若被错分到 100275（标题含「护镜/镜头框」易被归镜头类）必须修正为 100490；判断方法 = 开编辑页 UI 读类目 cascader 文本。
 - **保存按钮无响应时刷新页面**：页面长时间挂起后保存点击无反应（无 toast 无请求），刷新页面后首次点击即成功。
+- **【参数错】edit.json 回读字段名（2026-08-09 run 实测）**：描述不在 `product.description`（恒空），在 `descriptionInfo`/`descriptionInfoStr`；品牌不在 `brandName`/`brandInfo`，在 `attributes[]` 的 `Applicable Mobile Brand` 属性值。写后回读按这两个字段核对，勿用错字段误判。
+- **【页面改版】pageList id 可重复映射两件草稿（2026-08-09 run）**：两件草稿 pageList id 相同（±漂移碰撞），dxm_draft_ids 只给一件。对策：edit.json 邻近 id 探测（±2~±3）按标题匹配补出另一件权威 id。
 
 ### 趋势
 
 - **谷歌趋势 explore**：主路径 = 直构 explore URL 让页面自加载，JS 读 DOM。widgetdata 手动 fetch 会 429，勿试。
+- **【工具】trend_explore 工具 multiline 解析会超时（2026-08-09 实测，related 正常）**：数据实际已到（network 全 200 + 页面已渲染）。降级：改走 SOP 主路径——browser 直构 explore URL → browser_wait_for 渲染 → browser_list_network_requests 找 widgetdata/multiline reqid → browser_get_network_request 读响应体解析，4 词全通。工具 multiline 超时不是数据问题。
 - **TikTok 创意中心**：需要登录（未登录重定向 /pc/en），跳过记录不硬闯。
 
 ## 来源状态
@@ -85,6 +88,7 @@
 
 ## 历史方向（最近采过什么，避免重复）
 
+- **2026-08-09 趋势方向**：手机壳大盘平稳（近 8 周 33.8 vs 36.8，9 月 iPhone 17 发布峰值）；**Samsung S26/S26 Ultra 手机壳为新方向**（2 月发布、3 月峰值 100、当前 22 平稳，1688 首搜 8 新候选未饱和，价格 4-14.5 CNY）；iPhone 17 壳发布高位已过（11-16 稳定，Pro 主导）；挂绳高位回落但近期回升、掛繩墊片 RISING +40-50%；惡魔/犀牛盾/casetify 品牌词持续热（禁仿品牌）。
 - **2026-08-08 趋势方向**：① iPhone 17/17 Pro Max 磁吸防摔壳（+3550%/+1800%）② AirPods Pro 3 磁吸保护套（+1700%）③ Apple Watch 11/Ultra 3 表壳（+2200%/+2250%）④ iPad Air M4/Pro M5/A16 平板壳 ⑤ 手机挂绳/斜挎背带 ⑥ MagSafe 磁吸折叠支架。手机壳大盘近 8 周 1.76 倍上升。
 - **2026-08-07 采集方向**：iPhone 16e/17 透明防摔/马卡龙磁吸/液态硅胶/磨砂/冰雾磁吸壳（1688）；iPhone 17 磁吸 CD纹/旋转支架/液态硅胶/蜂窝散热（52HQB）。
 
