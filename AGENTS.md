@@ -7,6 +7,11 @@
 - 进入本项目的新对话（fresh session），**先读 `HANDOFF.md`（交接状态）和 `TODO.md`（待办）**，再开始干活
 - 用户只需说"继续 3C Helper"或直接给任务，本规则自动触发
 - 动态状态（队列/任务/文件）以实际查询为准，HANDOFF 是静态快照
+- **初始化幂等检查（v0.3.0）**：
+  - 先看 `knowledge/local/stores/manifest.md`——存在 = 已初始化 = **跳过 onboarding 引导**，直接进入业务任务
+  - 不存在 = 未初始化 = 首次部署**必须先跑 `skill onboard-stores` 引导**（采集店铺数/画像/描述方案/选品逻辑→沉淀到 knowledge/local），沉淀完成才开任务
+  - 用户新增店铺/重对选品逻辑时 → 也触发 `onboard-stores`（其内部判「追加店铺」模式，不重建）
+  - 一句话：**onboarding 沉淀后不再触发**，幂等由 manifest 保证
 
 ## 项目身份与隔离声明
 
@@ -39,6 +44,8 @@
 |---|---|---|
 | `knowledge/defaults/editing_rules.md` | 产品默认编辑规范：价格规则 / parent SKU 规则 / 禁区 | 认领编辑时必守 |
 | `knowledge/defaults/sourcing_rules.md` | 产品默认找品规则：过滤标准 / 平台偏好 | 选品采集时必守 |
+| `knowledge/local/sourcing_logic.md`（可无，onboarding 生成） | **参数化选品逻辑**：维度/权重/店铺份额（店铺维度从店档取，不写死店名） | **选品采集分配时必守**（有则按它定比例；店铺份额缺失时回退维度二自定义锚） |
+| `knowledge/local/store_profiles.md`（可无，本地实例优先） | 店铺画像 + 关键词归属表（匹配店铺用） | 认领匹配店铺时必守 |
 | `knowledge/local/`（可无） | 客户本地覆盖规则，优先级最高 | 存在则必守 |
 | `knowledge/verification-checklist.md` | 回归评测清单：SOP/地图/模板改动后的分级最小链路 + 失败分类标签 | SOP/地图改动后按清单定级执行 |
 
@@ -122,7 +129,7 @@
 
 执行要求：
 - 涉及上述环节的任务**默认调工具**；工具返回即回读结果（已内置写后验证），报告引用工具返回的对账数字
-- 找品流程（2026-08-08 二期工具化）：`dxm_collected_ids` 预取已采池 → `src_search_1688` / `src_search_52hqb` 提取候选（传 excludeIds）→ **标题粗筛 + 眼睛筛选仍由 Agent 按 sourcing_rules 执行**（规则判断不工具化）→ `dxm_collect` / 52HQB 详情页按钮采集
+- 找品流程（2026-08-08 二期工具化）：`dxm_collected_ids` 预取已采池 → `src_search_1688` / `src_search_52hqb` 提取候选（传 excludeIds）→ **标题粗筛 + 眼睛筛选仍由 Agent 按 sourcing_rules 执行**（规则判断不工具化）→ `dxm_collect` / 52HQB 详情页按钮采集。**采集前先按 `knowledge/local/sourcing_logic.md` 的店铺参数/品类权重定分配方向**（该采哪些品类关键词、按哪家店份额兜底），不脱离分配盲采
 - 趋势流程（2026-08-08 三期工具化）：`trend_tiktok_status` 探测（未登录跳过）→ `trend_autocomplete` 扩词 → `trend_explore` 逐个词读时间线/相关词 → **分析找品方向仍由 Agent 执行**（近 8 周 vs 前 8 周均值、峰值、hasData 过滤）→ 小报告
 - 修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；凭证一律不进代码（登录态走 CDP）
 
