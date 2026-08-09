@@ -53,7 +53,7 @@ winget install -e --id Git.Git --accept-package-agreements --accept-source-agree
 
 | 验收项 | 命令/方法 |
 |---|---|
-| MCP 工具 | WorkBuddy 内 `mcp({server:'3c-helper'})` 列出 13 工具 |
+| MCP 工具 | WorkBuddy 内 `mcp({server:'3c-helper'})` 列出 14 工具 |
 | 浏览器 | `curl localhost:9222/json/version` 返回 Browser 字段 |
 | 飞书触发 | 飞书发「系统」类健康检查（或等整点轮询）；发「更新趋势」收报告 |
 

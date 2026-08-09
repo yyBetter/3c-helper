@@ -1,6 +1,6 @@
 /**
  * MCP 契约测试（v0.2.1）：
- * - stdio tools/list = 13 且 serverInfo.version === release-manifest === 0.2.1（无真实写操作）
+ * - stdio tools/list = 14 且 serverInfo.version === release-manifest === 0.2.1（无真实写操作）
  * - storesConfigStatus：至少一家 / shopIdStr 唯一且数字 / discountId 非空数字 / 描述文件存在且非空
  * - claimVerified：至少一个 delta 可用，且所有可用 delta 必须等于 idsLength（before/after 缺失不可用）
  * - cleanupCleared：仅 failedAfter===0 → cleared:true；下降非零 → partial:true
@@ -17,7 +17,7 @@ import { storesConfigStatus, claimVerified, cleanupCleared, readbackPriceCheck, 
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-test("MCP stdio tools/list 恰 13 个，serverInfo 版本 0.2.1 与 release-manifest 一致", () => {
+test("MCP stdio tools/list 恰 14 个，serverInfo 版本 0.2.1 与 release-manifest 一致", () => {
 	const manifest = JSON.parse(readFileSync(join(ROOT, "release-manifest.json"), "utf8"));
 	assert.equal(manifest.deliveryVersion, "0.2.1");
 	assert.equal(manifest.mcp.serverVersion, "0.2.1");
@@ -32,7 +32,7 @@ test("MCP stdio tools/list 恰 13 个，serverInfo 版本 0.2.1 与 release-mani
 	assert.equal(init.result.serverInfo.name, "3c-helper");
 	assert.equal(init.result.serverInfo.version, "0.2.1");
 	assert.equal(init.result.serverInfo.version, manifest.mcp.serverVersion);
-	assert.equal(tl.result.tools.length, 13);
+	assert.equal(tl.result.tools.length, 14);
 	const names = tl.result.tools.map((t) => t.name);
 	assert.equal(names.length, new Set(names).size, "工具名不得重复");
 	for (const t of ["dxm_claim_and_verify", "dxm_edit_batch", "dxm_cleanup_failed", "dxm_collect"]) {

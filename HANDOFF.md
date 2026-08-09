@@ -13,7 +13,7 @@
 | 运维脚本 | `ops/`（install/preflight/watchdog） | 已删除——MCP 工具内置写后验证，无需 preflight 外壳 |
 | 扩展 | `extensions/`（progress-notify / inspect-images） | 已删除——进度走 `feishu-notify.js`，眼睛筛选改 Agent 原生多模态视觉 |
 
-**保留不动**：`mcp/index.js`（13 工具，零依赖 CDP 复用 Chrome 登录态）、`knowledge/*`、`config/stores.local.json`、商品级数据仍只存店小秘。
+**保留不动**：`mcp/index.js`（14 工具，零依赖 CDP 复用 Chrome 登录态）、`knowledge/*`、`config/stores.local.json`、商品级数据仍只存店小秘。
 
 ## 项目一句话
 
@@ -27,7 +27,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | 飞书轮询自动化 | ✅ ACTIVE | `automation_update` 查看 `3c-helper · 飞书指令轮询`（rrule `FREQ=HOURLY;INTERVAL=1`）；游标 `feishu-trigger-state.json` |
 | 每日趋势自动化 | ✅ ACTIVE | `3c-helper · 每日更新趋势`（`FREQ=DAILY;BYHOUR=9;BYMINUTE=0`） |
 | 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动参数同下 |
-| **MCP server（v0.2.1）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Canary 复用登录态）；用户级 **`~/.workbuddy/mcp.json`** 注册（WorkBuddy 注册名 `3c-helper`），**不随仓库分发**；13 工具全验收通过；修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；调用超时 120s |
+| **MCP server（v0.2.1）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Canary 复用登录态）；用户级 **`~/.workbuddy/mcp.json`** 注册（WorkBuddy 注册名 `3c-helper`），**不随仓库分发**；14 工具全验收通过；修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；调用超时 120s |
 | 飞书目标会话 | ✅ 已配置 | `config/feishu.local.json`（ignored 本地实例，含 openId 白名单）；`lark-cli` 复用现有登录态发消息 |
 
 ## 关键配置/凭证位置

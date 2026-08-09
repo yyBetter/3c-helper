@@ -106,7 +106,7 @@
 
 ## MCP 工具（2026-08-08 上线，执行优先路径）
 
-> 13 个工具封装在 `mcp/index.js`（WorkBuddy 注册名 `3c-helper`，配置在 **`~/.workbuddy/mcp.json`**），通过 CDP 复用工作浏览器登录态，**零凭证写入**。
+> 14 个工具封装在 `mcp/index.js`（WorkBuddy 注册名 `3c-helper`，配置在 **`~/.workbuddy/mcp.json`**），通过 CDP 复用工作浏览器登录态，**零凭证写入**。
 > ⚠️ **配置文件别写错**：注册用 `~/.workbuddy/mcp.json`（无前导点）；`~/.workbuddy/.mcp.json`（有前导点）是 WorkBuddy 自己的 connector-proxy 聚合文件，**不要动**。
 > ⚠️ **MCP 工具 = 浏览器操作**（2026-08-09 澄清）：本节所有工具底层都通过 CDP 连 Chrome Canary 9222 在真实页面上执行（导航 / 注入 JS / 真实点击 / 截图），不是脱离浏览器的纯 HTTP 调用。"用 MCP" 与 "用浏览器" 不是二选一。
 > **使用优先级：MCP 工具优先 → 工具报错/接口变更 → 回退对应 SOP 文本排查并报告**。工具详情/参数以工具自身描述为准（WorkBuddy 内 MCP 可查）。
@@ -123,13 +123,14 @@
 | `dxm_draft_ids` | 草稿定位 | pageList id → 权威编辑 id（±3 探测，BigInt 防精度丢失） | `ids[]` |
 | `src_search_1688` | 找品 | 1688 GBK 搜索提取候选（标准链接/标题/主图/价格 + 已采过滤 + 主图去重 + 风控检测） | `keyword` + `excludeIds[]?` |
 | `src_search_52hqb` | 找品 | 52HQB NUXT 提取候选（含 isCopyright IP 标记 + 已采过滤） | `keyword` + `excludeIds[]?` |
+| `src_collect_52hqb` | 采集 | 52HQB 详情页按钮采集（导航→等店小秘扩展注入→scrollIntoView+click「开始采集」→以 no 增量判 status；依赖扩展，见 ensure-work-browser） | `ids[]`（52HQB 商品 ID） |
 | `trend_autocomplete` | 趋势 | 谷歌趋势扩词（基础词 → 建议词，免 token） | `keywords[]` |
 | `trend_explore` | 趋势 | 关键词 52 周时间线（hasData 标记）+ 相关词 TOP/RISING + 地区分布（监听页面自调 widgetdata，勿手动 fetch） | `keyword` |
 | `trend_tiktok_status` | 趋势 | TikTok 创意中心登录墙探测（未登录→按异常策略跳过） | 无 |
 
 执行要求：
 - 涉及上述环节的任务**默认调工具**；工具返回即回读结果（已内置写后验证），报告引用工具返回的对账数字
-- 找品流程（2026-08-08 二期工具化）：`dxm_collected_ids` 预取已采池 → `src_search_1688` / `src_search_52hqb` 提取候选（传 excludeIds）→ **标题粗筛 + 眼睛筛选仍由 Agent 按 sourcing_rules 执行**（规则判断不工具化）→ `dxm_collect` / 52HQB 详情页按钮采集。**采集前先按 `knowledge/local/sourcing_logic.md` 的店铺参数/品类权重定分配方向**（该采哪些品类关键词、按哪家店份额兜底），不脱离分配盲采
+- 找品流程（2026-08-08 二期工具化）：`dxm_collected_ids` 预取已采池 → `src_search_1688` / `src_search_52hqb` 提取候选（传 excludeIds）→ **标题粗筛 + 眼睛筛选仍由 Agent 按 sourcing_rules 执行**（规则判断不工具化）→ `dxm_collect`（1688 链接）/ `src_collect_52hqb`（52HQB 详情页按钮）。**采集前先按 `knowledge/local/sourcing_logic.md` 的店铺参数/品类权重定分配方向**（该采哪些品类关键词、按哪家店份额兜底），不脱离分配盲采
 - 趋势流程（2026-08-08 三期工具化）：`trend_tiktok_status` 探测（未登录跳过）→ `trend_autocomplete` 扩词 → `trend_explore` 逐个词读时间线/相关词 → **分析找品方向仍由 Agent 执行**（近 8 周 vs 前 8 周均值、峰值、hasData 过滤）→ 小报告
 - 修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；凭证一律不进代码（登录态走 CDP）
 

@@ -803,6 +803,109 @@ const TOOLS = [
     },
   },
   {
+    name: "src_collect_52hqb",
+    description:
+      "52HQB 商品按钮采集到店小秘（写操作：会真实增加采集箱商品）。52HQB 不支持链接采集（dxm_collect 对 52hqb URL 必现 unsupported crawl url），只能走详情页按钮——本工具导航 52HQB 详情页，依赖店小秘助手扩展（须装在工作浏览器 profile，见 ensure-work-browser skill）注入采集弹窗，点「确认采集」并回读。" +
+      "参数 ids：52HQB 商品 ID（数字，从 src_search_52hqb 的 items[].id 取）。逐个导航采集（每个约 8-12s，扩展注入 + 弹窗 + 采集）。" +
+      "返回：每条 {id, status, detail} + 店小秘 no 增量对账（no_before/no_after/no_delta）。status: collected=新采入库 / duplicate=已采去重（modal「查看已采集数据」+ no_delta=0）/ failed / ext_not_ready（扩展未注入）。" +
+      "⚠️ 依赖扩展：详情页无 .dxm-modal（店小秘助手扩展未装/失效）→ status=ext_not_ready；按 ensure-work-browser skill 装扩展后重试。" +
+      "⚠️ 去重：duplicate 不算失败；no_delta（写后 no − 写前 no）才是实际入库数。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "52HQB 商品 ID 数组（src_search_52hqb 返回的 id）",
+        },
+      },
+      required: ["ids"],
+    },
+    async run({ ids }) {
+      if (!Array.isArray(ids) || ids.length === 0) throw new Error("ids 不能为空");
+      if (ids.length > 20) throw new Error("单批不超过 20 条（逐个导航采集较慢，请分批）");
+
+      // 0) 店小秘 no 基线
+      const readNo = () =>
+        withDxmPage((ws) =>
+          evaluateOn(ws, `(async () => {
+            const q = new URLSearchParams({ pageNo:'1', pageSize:'50', state:'all', collectStatus:'CLAIM_TAB', site:'all' });
+            const c = await fetch('/api/crawl/count.json?' + q, { credentials:'include' }).then(r => r.json());
+            return c.data?.state?.no ?? null;
+          })()`),
+        );
+      const noBefore = await readNo();
+
+      // 1) 逐个导航采集
+      const results = [];
+      for (const id of ids) {
+        const noBeforeI = await readNo();
+        const r = await withPage("52hqb.com", async (ws) => {
+          await cdpCall(ws, "Page.enable");
+          await cdpCall(ws, "Page.navigate", { url: `https://www.52hqb.com/good/${id}` });
+          // 等 dxm-ready（扩展注入）
+          let ready = false;
+          for (let i = 0; i < 15; i++) {
+            await sleep(1000);
+            ready = await evaluateOn(ws, `document.documentElement.className.includes('dxm-ready')`);
+            if (ready) break;
+          }
+          if (!ready) return { id: String(id), blocked: "ext_not_ready", initState: null, clicked: false, btnText: "dxm-ready 超时" };
+          // 找底部悬浮组件的可见采集按钮 + 初始状态
+          // ⚠️ 勿读 .dxm-modal / .dxm-category-crawl-modal-body：是扩展隐藏模板（visibility:hidden，永远在 DOM），命中不代表真实状态（见 sops/52hqb.md L27）。真实信号 = 可见悬浮按钮文案。
+          const findBtn = `(() => {
+            const btns = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+            const vis = (t) => { const e = btns.find(e => (e.textContent||'').trim()===t && e.offsetParent!==null); if (!e) return null; const r=e.getBoundingClientRect(); const s=getComputedStyle(e); return (r.width>20&&r.height>10&&s.visibility!=='hidden'&&s.display!=='none') ? e : null; };
+            if (vis('开始采集')) return { state: 'ready' };
+            if (vis('查看已采集数据')) return { state: 'already' };
+            if (btns.find(e => /重复采集/.test((e.textContent||'').trim()) && e.offsetParent!==null)) return { state: 'repeat' };
+            return null;
+          })()`;
+          const init = await evaluateOn(ws, findBtn);
+          if (!init) return { id: String(id), blocked: "ext_not_ready", initState: null, clicked: false, btnText: "无可见采集按钮" };
+          if (init.state !== "ready") return { id: String(id), initState: init.state, clicked: false, btnText: init.state === "repeat" ? "重复采集" : "查看已采集数据" };
+          // scrollIntoView + element.click()：CDP 坐标点击受视口/遮挡影响不可靠，实测 scrollIntoView + JS click 有效（2026-08-09）
+          await evaluateOn(ws, `(() => { const btns = Array.from(document.querySelectorAll('button, a, [role="button"]')); const e = btns.find(e => (e.textContent||'').trim()==='开始采集' && e.offsetParent!==null); if (e) e.scrollIntoView({block:'center'}); return !!e; })()`);
+          await sleep(800);
+          await evaluateOn(ws, `(() => { const btns = Array.from(document.querySelectorAll('button, a, [role="button"]')); const e = btns.find(e => (e.textContent||'').trim()==='开始采集' && e.offsetParent!==null); if (e) e.click(); return !!e; })()`);
+          // 轮询采集组件按钮文案（开始采集 → 采集中... → 采集成功 / 查看已采集数据）
+          let btnText = "开始采集";
+          for (let i = 0; i < 16; i++) {
+            await sleep(1500);
+            btnText = await evaluateOn(ws, `(() => {
+              const btns = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+              const t = btns.filter(e => e.offsetParent!==null).map(e => (e.textContent||'').trim()).find(t => /采集成功|查看已采集数据|重复采集|采集中/.test(t) && t.length<15);
+              return t || '开始采集';
+            })()`);
+            if (/采集成功|查看已采集数据|重复采集/.test(btnText)) break;
+          }
+          return { id: String(id), initState: "ready", clicked: true, btnText };
+        });
+        const noAfterI = await readNo();
+        const delta = (noAfterI ?? 0) - (noBeforeI ?? 0);
+        // ⚠️ status 以店小秘 no 增量为准（SOP sops/52hqb.md L26：按钮文案「查看已采集数据」可能出现在采集成功后，不可靠）
+        let status;
+        if (r.blocked === "ext_not_ready") status = "ext_not_ready";
+        else if (delta > 0) status = "collected";
+        else if (!r.clicked) status = "duplicate";
+        else status = "failed";
+        results.push({ id: String(id), status, delta, btnText: r.btnText, initState: r.initState });
+      }
+
+      // 2) 店小秘 no 增量
+      const noAfter = await readNo();
+      return {
+        results,
+        no_before: noBefore,
+        no_after: noAfter,
+        no_delta: deltaAfterBefore(noBefore, noAfter),
+        collected: results.filter((r) => r.status === "collected").map((r) => r.id),
+        duplicates: results.filter((r) => r.status === "duplicate").map((r) => r.id),
+        failed: results.filter((r) => r.status === "failed" || r.status === "ext_not_ready").map((r) => r.id),
+      };
+    },
+  },
+  {
     name: "trend_autocomplete",
     description:
       "谷歌趋势扩词（只读，免 token）。输入 3C 配件基础词（如 手机壳 / airpods 保护套），返回 autocomplete 建议词（title/type/mid）。" +

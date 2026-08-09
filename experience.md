@@ -109,3 +109,11 @@
 - 旧判据「reports.md 无本次报告才补发」会误判为"已汇报"，导致漏推永远补不上。
 - **修正判据**：`status=completed` 时，`reports.md 有报告` 与 `report_sent=true` 需**同时满足**才算已汇报；只要 `report_sent=false` 就补推飞书（补推前先 `dxm_pool_status` 只读核对数字仍真实，再推），推完原子写 `report_sent=true`。
 - 补推不违反「无新指令静默结束」——该约束针对无意义噪音，未送达的任务报告属于 AGENTS.md 交互模型的强制汇报项。
+
+## 2026-08-09 15:30 · 52HQB 按钮采集工具化（src_collect_52hqb）+ 两个陷阱
+- **【环境故障】** WorkBuddy 迁移后 52HQB 采集断：店小秘助手扩展（`ioadaikpljilagoddljnamloiebcoopb`）没装到工作 profile（`~/.chrome-work`），详情页无采集按钮。补 `src_collect_52hqb` 工具时踩两个坑：
+- **【陷阱1·隐藏模板】** 扩展的 `.dxm-modal` / `.dxm-category-crawl-modal-body` / `.repeat-crawl-pro` 是 visibility:hidden 的隐藏模板（永远在 DOM），querySelector 命中≠真实弹窗。第一版工具点了隐藏模板里的「确认采集」，结果「采集成功0」（根本没执行）。**真实信号 = 底部悬浮组件可见按钮文案**（见 sops/52hqb.md L27）。
+- **【陷阱2·点击与判定】** CDP 坐标点击（Input.dispatchMouseEvent）对悬浮按钮不可靠（按钮常在视口外）；按钮文案「查看已采集数据」可能出现在采集成功之后（不能据此判 duplicate）。
+- **【正解】** ① `scrollIntoView({block:'center'})` + `element.click()`（JS 点击，实测有效；CDP 坐标点击在此场景失效） ② 跟踪按钮文案「开始采集→采集中…→采集成功」 ③ **status 以店小秘 no 单条增量为准**（每个 id 采集前后读 count.json，delta>0=collected），按钮文案只作参考（SOP sops/52hqb.md L26）。
+- 已固化为 `src_collect_52hqb`（mcp/index.js），2026-08-09 验证：3 件液态硜胶壳全部 collected，no 112→115。
+- **前置依赖**：店小秘助手扩展必须装在工作 profile；安装/排查见 ensure-work-browser skill。

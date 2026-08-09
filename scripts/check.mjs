@@ -8,7 +8,7 @@
  *   1. JS/MJS 语法（node --check，版本化集合 = tracked + 未忽略 untracked，D19）
  *   2. JSON 可解析（package.json / config/stores.json / release-manifest.json / privacy-patterns.json）
  *   3. 现有测试（node --test tests/*.test.mjs，含飞书告警测试）
- *   4. MCP stdio tools/list = 13（不调用任何真实写工具）
+ *   4. MCP stdio tools/list = 14（不调用任何真实写工具）
  *   5. 店铺配置门禁：tracked config/stores.json 必须为占位（fresh clone 写环节被拦）；
  *      本机 config/stores.local.json（若存在）必须通过门禁（含描述文件存在且非空）
  *   6. 任务解析契约：SUGGESTED_BATCH=10、批次语义文本、TASK_RE、飞书口径
@@ -64,8 +64,8 @@ check("现有测试（node --test tests/*.test.mjs）", () => {
 	if (r.status !== 0) throw new Error((r.stdout || "") + (r.stderr || "").slice(-2000));
 });
 
-// 4) MCP tools/list = 13（stdio 协议，无真实写操作）
-check("MCP stdio tools/list = 13（serverInfo 版本）", () => {
+// 4) MCP tools/list = 14（stdio 协议，无真实写操作）
+check("MCP stdio tools/list = 14（serverInfo 版本）", () => {
 	const input =
 		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}\n' +
 		'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n';
@@ -76,10 +76,10 @@ check("MCP stdio tools/list = 13（serverInfo 版本）", () => {
 	const tl = lines.find((l) => l.id === 2);
 	if (!init?.result?.serverInfo) throw new Error("initialize 无 serverInfo");
 	const count = tl?.result?.tools?.length;
-	if (count !== 13) throw new Error(`tools/list 返回 ${count} 个工具（期望 13）`);
+	if (count !== 14) throw new Error(`tools/list 返回 ${count} 个工具（期望 14）`);
 	const names = tl.result.tools.map((t) => t.name).sort().join(",");
-	const expect13 = ["dxm_cleanup_failed","dxm_collect","dxm_collected_ids","dxm_claim_and_verify","dxm_draft_ids","dxm_edit_batch","dxm_pool_status","dxm_verify_drafts","src_search_1688","src_search_52hqb","trend_autocomplete","trend_explore","trend_tiktok_status"].sort().join(",");
-	if (names !== expect13) throw new Error(`工具集不匹配: ${names}`);
+	const expect14 = ["dxm_cleanup_failed","dxm_collect","dxm_collected_ids","dxm_claim_and_verify","dxm_draft_ids","dxm_edit_batch","dxm_pool_status","dxm_verify_drafts","src_collect_52hqb","src_search_1688","src_search_52hqb","trend_autocomplete","trend_explore","trend_tiktok_status"].sort().join(",");
+	if (names !== expect14) throw new Error(`工具集不匹配: ${names}`);
 });
 
 // 5) 店铺配置门禁

@@ -101,7 +101,7 @@ scripts/
 | WorkBuddy 桌面 App | 执行引擎 + 定时自动化（飞书轮询 / 每日趋势） |
 | 飞书 | 交互通道（发指令 / 看进度 / 收报告），白名单 openId 在 config/feishu.local.json |
 | 工作浏览器 Canary | 9222 端口，登录态持久（店小秘/52HQB/1688），MCP 经 CDP 复用 |
-| MCP server（mcp/index.js） | 13 工具（采集/认领/编辑/清理/草稿/池子/找品/趋势），用户级 `~/.workbuddy/mcp.json` 注册（**注意不是 `.mcp.json`**，后者是 WorkBuddy 的 connector-proxy 聚合文件） |
+| MCP server（mcp/index.js） | 14 工具（采集/认领/编辑/清理/草稿/池子/找品/趋势），用户级 `~/.workbuddy/mcp.json` 注册（**注意不是 `.mcp.json`**，后者是 WorkBuddy 的 connector-proxy 聚合文件） |
 
 ## 文档导航
 
@@ -122,6 +122,6 @@ scripts/
 npm run check   # 或 node scripts/check.mjs
 ```
 
-覆盖：JS/MJS 语法 · JSON 解析 · 现有测试（任务解析 / 飞书通知 / 编辑批量 / MCP 契约 / 隐私扫描 / 初始化门禁）· MCP tools/list=13 · 店铺配置占位门禁 · 任务解析契约（批次/TASK_RE/飞书口径）· 版本口径 · 隐私扫描 · `git diff --check`。
+覆盖：JS/MJS 语法 · JSON 解析 · 现有测试（任务解析 / 飞书通知 / 编辑批量 / MCP 契约 / 隐私扫描 / 初始化门禁）· MCP tools/list=14 · 店铺配置占位门禁 · 任务解析契约（批次/TASK_RE/飞书口径）· 版本口径 · 隐私扫描 · `git diff --check`。
 
 > ⚠️ 凭证一律走飞书本地实例（`config/feishu.local.json`，ignored），绝不写入本仓库；商品级数据不落地，店小秘是事实源。

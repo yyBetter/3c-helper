@@ -85,7 +85,7 @@
 
 ## 5. 真机验收清单（设计态，待执行）
 
-- [ ] WorkBuddy Windows 版能加载本项目 + 注册 `3c-helper` MCP（13 工具）
+- [ ] WorkBuddy Windows 版能加载本项目 + 注册 `3c-helper` MCP（14 工具）
 - [ ] `curl localhost:9222/json/version` 返回 Browser 字段（Canary 调试端口通）
 - [ ] 店小秘/52HQB/1688 登录态持久（重启浏览器后保持）
 - [ ] 飞书轮询自动化每小时触发、能读 `feishu-trigger-state.json` 游标且原子写无残留
