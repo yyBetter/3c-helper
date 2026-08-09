@@ -103,7 +103,7 @@ WorkBuddy Agent（执行引擎）
 - 稳定期（跑通 2-3 次后）：**隐性**——headless=true，不打扰用户用电脑；异常仍主动告警（飞书通知），正常静默。
 - 切换：改 WorkBuddy 浏览器配置中的 headless 设置（无需重启服务）。
 
-**浏览器配置（已落地）**：复用工作浏览器登录态（Chrome Canary 专用 profile `~/.chrome-agent`，经 MCP 的 CDP 连接复用），cookie/登录态跨会话永久保持（店小秘登录一次长期有效）。
+**浏览器配置（已落地）**：复用工作浏览器登录态（Google Chrome 专用 profile `~/.chrome-work`，经 MCP 的 CDP 连接复用），cookie/登录态跨会话永久保持（店小秘登录一次长期有效）。
 
 - 编辑保存即止：不发布、不付款；编辑范围 = 编辑规则知识库全字段，保存为草稿
 - 不建商品台账；报告即交付物
@@ -168,10 +168,10 @@ WorkBuddy Agent（执行引擎）
 
 优先级：客户本地规则 > 产品默认规则。商业模式为"卖工具 + 规则给客户自运营"，规则可见是产品属性。
 
-**交付单元**：一套部署 = 安装步骤（Node + Chrome Canary + WorkBuddy）+ 项目模板 + 初始化（飞书 openId 白名单 / MCP 注册 / 店小秘登录 / 规则确认）+ 使用说明。
+**交付单元**：一套部署 = 安装步骤（Node + Google Chrome + WorkBuddy）+ 项目模板 + 初始化（飞书 openId 白名单 / MCP 注册 / 店小秘登录 / 规则确认）+ 使用说明。
 
 **初始化流程**（每台客户电脑）：
-1. 安装 Node 22+、Chrome Canary、WorkBuddy 桌面 App
+1. 安装 Node 22+、Google Chrome、WorkBuddy 桌面 App
 2. 克隆/导入项目
 3. 初始化：配置飞书 openId 白名单（config/feishu.local.json）、注册 3c-helper MCP（**`~/.workbuddy/mcp.json`**，非 `.mcp.json`）、登录店小秘（Chrome profile 持久）
 4. 客户登录自己的店小秘（验证登录态跨 run 持久）

@@ -3,7 +3,7 @@
  * 3c-helper MCP server（交付版 v0.2.1）
  *
  * 作用：把已固化的店小秘操作配方封装成 MCP 工具，Agent 一次调用完成一个环节，
- * 不再每次读 SOP 文本 + 自己拼 JS。登录态复用：通过 CDP 连接工作浏览器（Canary 9222），
+ * 不再每次读 SOP 文本 + 自己拼 JS。登录态复用：通过 CDP 连接工作浏览器（Chrome 9222），
  * 在店小秘页面上下文执行 fetch（自动带 cookie）。
  *
  * 传输：stdio，newline-delimited JSON-RPC（MCP 标准）。

@@ -100,7 +100,7 @@ scripts/
 |---|---|
 | WorkBuddy 桌面 App | 执行引擎 + 定时自动化（飞书轮询 / 每日趋势） |
 | 飞书 | 交互通道（发指令 / 看进度 / 收报告），白名单 openId 在 config/feishu.local.json |
-| 工作浏览器 Canary | 9222 端口，登录态持久（店小秘/52HQB/1688），MCP 经 CDP 复用 |
+| 工作浏览器 Chrome | 9222 端口，登录态持久（店小秘/52HQB/1688），MCP 经 CDP 复用 |
 | MCP server（mcp/index.js） | 14 工具（采集/认领/编辑/清理/草稿/池子/找品/趋势），用户级 `~/.workbuddy/mcp.json` 注册（**注意不是 `.mcp.json`**，后者是 WorkBuddy 的 connector-proxy 聚合文件） |
 
 ## 文档导航

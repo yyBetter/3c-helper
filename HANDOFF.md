@@ -26,15 +26,15 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 | WorkBuddy 桌面 App | ✅ 运行中（用户本机） | 飞书轮询 + 每日趋势两个定时自动化已设为 ACTIVE |
 | 飞书轮询自动化 | ✅ ACTIVE | `automation_update` 查看 `3c-helper · 飞书指令轮询`（rrule `FREQ=HOURLY;INTERVAL=1`）；游标 `feishu-trigger-state.json` |
 | 每日趋势自动化 | ✅ ACTIVE | `3c-helper · 每日更新趋势`（`FREQ=DAILY;BYHOUR=9;BYMINUTE=0`） |
-| 工作浏览器 Canary | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动参数同下 |
-| **MCP server（v0.2.1）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Canary 复用登录态）；用户级 **`~/.workbuddy/mcp.json`** 注册（WorkBuddy 注册名 `3c-helper`），**不随仓库分发**；14 工具全验收通过；修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；调用超时 120s |
+| 工作浏览器 Chrome | ✅ 运行中 | 9222 端口：`curl localhost:9222/json/version`；启动参数同下 |
+| **MCP server（v0.2.1）** | ✅ 已验收 | `mcp/index.js`（CDP 连 Chrome 复用登录态）；用户级 **`~/.workbuddy/mcp.json`** 注册（WorkBuddy 注册名 `3c-helper`），**不随仓库分发**；14 工具全验收通过；修改 `mcp/index.js` 或 `~/.workbuddy/mcp.json` 后需重新加载 MCP 生效；调用超时 120s |
 | 飞书目标会话 | ✅ 已配置 | `config/feishu.local.json`（ignored 本地实例，含 openId 白名单）；`lark-cli` 复用现有登录态发消息 |
 
 ## 关键配置/凭证位置
 
 - 飞书 openId 白名单 / bot 身份：`config/feishu.local.json`（不入库）
 - 飞书发送：`lark-cli`（复用现有登录态，scope `im:message.send_as_bot`）；Agent 侧封装在 `lib/feishu-notify.js`
-- 登录态：Canary 专用 profile（`~/.chrome-agent`），店小秘/52HQB/1688 已登录持久
+- 登录态：Chrome 专用 profile（`~/.chrome-work`），店小秘/52HQB/1688 已登录持久
 - **MCP**：用户级 **`~/.workbuddy/mcp.json`** 注册 `3c-helper`（当前为绝对路径 + `cwd` 绝对路径 + `requestTimeoutMs: 120000`）；凭证一律不进代码（登录态走 CDP）
   - ⚠️ 别混淆：`~/.workbuddy/.mcp.json`（有前导点）是 WorkBuddy 的 connector-proxy 聚合文件，不是我们的注册位
   - ⚠️ 当前是**绝对路径**，换机器/换平台需改路径（跨平台"同一份配置"结论不成立，见 TODO M1）
@@ -93,7 +93,7 @@ Shopee 台湾 3C 配件自动化 Agent：趋势 → 找品采集（1688/52HQB）
 
 ## 环境自愈 / 故障排查
 
-- **MCP 不可达**：检查 Chrome Canary 是否还活着（`curl localhost:9222/json/version`）。Canary 一死，9222 不可达，链路瘫痪——重启 Canary 即可（登录态在 profile 里持久）。
+- **MCP 不可达**：检查 Google Chrome 是否还活着（`curl localhost:9222/json/version`）。Chrome 一死，9222 不可达，链路瘫痪——重启 Chrome 即可（登录态在 profile 里持久）。
 - **飞书消息无回复**：
   1. 先看 openId 是否在白名单（config/feishu.local.json）
   2. 是否在等下一轮轮询（每小时一次；急用请在 WorkBuddy 对话直发）

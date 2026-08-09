@@ -12,7 +12,7 @@
 | 运行时 | pi + pi-reactor 守护（NSSM 服务 / launchd） | WorkBuddy 桌面 App（保持登录运行） |
 | 触发 | Telegram bot 桥长轮询 | 飞书轮询自动化（每小时）+ 每日趋势自动化 |
 | 部署脚本 | install.ps1 / register-services.ps1 / update.ps1 + ops/*.sh | **无**——仅需装 Node + Chrome + WorkBuddy，注册 MCP，登录飞书 |
-| 自愈 | watchdog.sh / preflight.sh | MCP 工具内置写后验证；Chrome 挂了手动重启 Canary |
+| 自愈 | watchdog.sh / preflight.sh | MCP 工具内置写后验证；Chrome 挂了手动重启 Chrome |
 | 凭证 | ~/.pi-reactor 等 | config/feishu.local.json + Chrome profile |
 
 **结论**：WorkBuddy 下 Windows 部署比 pi 时代简单一个数量级——没有守护进程、没有服务注册、没有 pi 运行时。核心只是「装三样东西 + 注册 MCP + 登录」。
@@ -34,7 +34,7 @@
 winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
 winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements
 # 安装 WorkBuddy 桌面 App（Windows 版），登录同一账号，导入本项目
-# 安装 Google Chrome Canary（店小秘助手扩展 + 调试端口用）
+# 安装 Google Google Chrome（店小秘助手扩展 + 调试端口用）
 ```
 
 ### 阶段 2｜MCP 注册 + 登录态
@@ -42,9 +42,9 @@ winget install -e --id Git.Git --accept-package-agreements --accept-source-agree
 1. 在 WorkBuddy 注册用户级 MCP：**`~/.workbuddy/mcp.json`**（无前导点）加入 `3c-helper` server。
    - ⚠️ **不要写进 `~/.workbuddy/.mcp.json`**（有前导点）——那是 WorkBuddy 自己的 connector-proxy 聚合文件，改了 MCP 不生效还可能破坏连接器代理
    - ⚠️ **路径需按本机改**：当前 Mac 侧是绝对路径（`command: node` + `args: [<项目>/mcp/index.js]` + `cwd: <项目>` + `requestTimeoutMs: 120000`）。Windows 机需替换为该机实际路径，**不是"同一份配置直接拷"**
-2. 启动 Chrome Canary（调试模式）：
+2. 启动 Google Chrome（调试模式）：
    ```
-   "%LOCALAPPDATA%\Google\Chrome Canary\Application\chrome.exe" --remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=C:\Users\<你>\.chrome-agent
+   "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=C:\Users\<你>\.chrome-work
    ```
 3. 登录店小秘 / 52HQB / 1688 + 安装店小秘助手扩展（**全新重登，不要拷 Mac 的 profile**）
 4. 配置 `config/feishu.local.json`（openId 白名单，ignored 本地实例）；`node scripts/init.mjs` 生成 `config/stores.local.json` 并做占位门禁
@@ -76,7 +76,7 @@ winget install -e --id Git.Git --accept-package-agreements --accept-source-agree
 
 ## 四、出发前清单（检查表）
 
-- [ ] Node 22+ / Git / WorkBuddy / Chrome Canary 安装确认
+- [ ] Node 22+ / Git / WorkBuddy / Google Chrome 安装确认
 - [ ] `~/.workbuddy/mcp.json` 含 `3c-helper`（**路径按本机改**，非跨平台同一份）
 - [ ] 店小秘/52HQB/1688 账号密码 + 店小秘助手扩展确认
 - [ ] 飞书 openId 白名单备好（config/feishu.local.json）

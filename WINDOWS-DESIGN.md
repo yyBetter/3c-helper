@@ -2,7 +2,7 @@
 
 > ⚠️ **设计态文档**：以下内容为「把 3C Helper 从 Mac 迁移到 Windows 跑在 WorkBuddy 下」的设计草案，**未经 Windows 真机验证**。Mac 是当前唯一验证环境。
 > 原则：软件层适配 Windows，数据层与业务层完全不变。
-> 相比 pi 时代，WorkBuddy 下 Windows 部署**大幅简化**——没有 pi 运行时、没有 NSSM 守护、没有 bot 桥进程，只剩 Node + Chrome Canary + WorkBuddy 桌面 App。
+> 相比 pi 时代，WorkBuddy 下 Windows 部署**大幅简化**——没有 pi 运行时、没有 NSSM 守护、没有 bot 桥进程，只剩 Node + Google Chrome + WorkBuddy 桌面 App。
 
 ## 1. 组件图（Windows 版 · 设计态）
 
@@ -11,7 +11,7 @@
 ├─ 软件层（Windows 适配点）                          │
 │  ① WorkBuddy 桌面 App → 定时自动化（飞书轮询/每日趋势）│
 │  ② MCP server        → mcp/index.js（纯 node: 内置，零外部依赖，跨平台）│
-│  ③ Chrome Canary     → Windows 路径 + 调试启动      │
+│  ③ Google Chrome     → Windows 路径 + 调试启动      │
 │  ④ Node.js 22+       → 运行 mcp/index.js / lib / scripts│
 ├─ 数据层（不变）────────────────────────────────────┤
 │  %USERPROFILE%\.workbuddy · 项目目录 · config/feishu.local.json │
@@ -46,19 +46,19 @@
 - 紧急任务：直接在 WorkBuddy 对话发指令（不受单批 ≤10 上限，已验证 60 件/批）
 - 白名单：`config/feishu.local.json` 的 openId 列表，未授权消息忽略
 
-### 2.4 Chrome Canary（工作浏览器）
+### 2.4 Google Chrome（工作浏览器）
 
-- 路径：`%LOCALAPPDATA%\Google\Chrome Canary\Application\chrome.exe`
-- 启动参数（同 Mac）：`--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=C:\Users\<user>\.chrome-agent`
-- **⚠️ profile 迁移坑**：Mac 的 `~/.chrome-agent` 不能直接拷到 Windows（内含平台相关缓存/偏好）。新机部署 = 全新重登店小秘/52HQB/1688 + 安装店小秘助手扩展。`mcp/index.js` 的 profile 路径常量需指向 Windows 目录
-- 店小秘助手扩展：Canary 商店安装一次（登录态持久）
+- 路径：`%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`
+- 启动参数（同 Mac）：`--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=C:\Users\<user>\.chrome-work`
+- **⚠️ profile 迁移坑**：Mac 的 `~/.chrome-work` 不能直接拷到 Windows（内含平台相关缓存/偏好）。新机部署 = 全新重登店小秘/52HQB/1688 + 安装店小秘助手扩展。启动参数 `--user-data-dir` 需指向 Windows 目录（见 ensure-work-browser skill）
+- 店小秘助手扩展：Chrome 商店安装一次（登录态持久）
 
 ### 2.5 凭证（走安全通道，不进仓库）
 
 | 配置 | 位置 |
 |---|---|
 | 飞书 openId 白名单 / bot 身份 | `config/feishu.local.json`（ignored 本地实例） |
-| 浏览器登录态 | `C:\Users\<user>\.chrome-agent`（Canary profile，全新重登） |
+| 浏览器登录态 | `C:\Users\<user>\.chrome-work`（Chrome profile，全新重登） |
 | 店铺配置 | `config/stores.local.json`（init.mjs 生成，ignored） |
 
 ## 3. 与 Mac 的差异对照（设计态）
@@ -69,7 +69,7 @@
 | 常驻 | App 保持运行 | App 保持运行（同） |
 | Chrome 路径 | /Applications/... | %LOCALAPPDATA%\... |
 | 用户目录 | /Users/<user> | C:\Users\<user> |
-| 无头依赖 | 无（仅有头 Canary + CDP） | 无（同） |
+| 无头依赖 | 无（仅有头 Chrome + CDP） | 无（同） |
 
 > 核心结论：**WorkBuddy 下 Mac/Windows 几乎无差异**，真正要处理的只有 Chrome profile 路径 + 启动脚本（.ps1 替代 .sh，若有）。
 
@@ -79,14 +79,14 @@
 
 1. **PowerShell 编码（BOM）**：若有 `.ps1` 辅助脚本，必须以 **UTF-8 BOM** 保存（PS 5.1 无 BOM 按 ANSI 解析 → 中文乱码）；运行时 `[Console]::OutputEncoding` 切 UTF-8；生成文件用 `Set-Content -Encoding UTF8`。
 2. **路径分隔 / 硬编码 `/tmp/`**：所有 SOP/脚本里的 `/tmp/` 必须改相对 `tmp/`（项目目录下，`.gitignore` 已有规则）；Agent 在 Windows 上解析 `/tmp/` 为 `\tmp\` 常不存在 → 写入失败。全局 `grep -rn "/tmp/" knowledge/` 应仅剩历史说明，无操作指令。
-3. **Chrome profile 不能跨平台直拷**：Mac `~/.chrome-agent` 含平台相关缓存，Windows 必须全新重登。
+3. **Chrome profile 不能跨平台直拷**：Mac `~/.chrome-work` 含平台相关缓存，Windows 必须全新重登。
 4. **中文路径**：NTFS 原生支持中文路径，但尽量避免把项目放在含空格/特殊字符的目录；`mcp/index.js` 的 profile/cwd 解析已用 `path.join()` 兜底。
-5. **9222 端口占用**：Canary 调试端口若被占用，启动参数换端口需同步改 `mcp/index.js` 的连接地址。
+5. **9222 端口占用**：Chrome 调试端口若被占用，启动参数换端口需同步改 `mcp/index.js` 的连接地址。
 
 ## 5. 真机验收清单（设计态，待执行）
 
 - [ ] WorkBuddy Windows 版能加载本项目 + 注册 `3c-helper` MCP（14 工具）
-- [ ] `curl localhost:9222/json/version` 返回 Browser 字段（Canary 调试端口通）
+- [ ] `curl localhost:9222/json/version` 返回 Browser 字段（Chrome 调试端口通）
 - [ ] 店小秘/52HQB/1688 登录态持久（重启浏览器后保持）
 - [ ] 飞书轮询自动化每小时触发、能读 `feishu-trigger-state.json` 游标且原子写无残留
 - [ ] 试跑 `采集 3` → 回读店小秘未认领 +3；`认领编辑 1` → 草稿箱 1 件（A 前缀）
